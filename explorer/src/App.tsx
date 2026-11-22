@@ -295,7 +295,7 @@ export default function App() {
       features: slice,
     } as unknown as FeatureCollection);
     if (map.getLayer("fp-selected"))
-      map.setFilter("fp-selected", ["==", ["get", "id"], sel ? sel.id : " "]);
+      map.setFilter("fp-selected", ["==", ["get", "id"], sel ? sel.id : "\u0000"]);
   }, []);
 
   // Re-rank for the current viewport + filters; reset to the first page.
@@ -370,7 +370,7 @@ export default function App() {
         id: "fp-selected",
         type: "line",
         source: "fp",
-        filter: ["==", ["get", "id"], " "],
+        filter: ["==", ["get", "id"], "\u0000"],
         paint: { "line-color": "#ff2e88", "line-width": 3, "line-opacity": 1 },
       });
 
