@@ -1,7 +1,7 @@
 {
   "name": "iiif-map-explorer",
   "private": true,
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Generic zero-backend explorer for georeferenced IIIF map collections.",
   "license": "MIT",
   "workspaces": [

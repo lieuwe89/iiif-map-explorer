@@ -9,15 +9,12 @@ assets + `footprints.geojson` + 16,010 `annotations/*.json`). ~77 MB total.
 From this repo on your Mac:
 
 ```bash
-npm run build --workspace=@ime/explorer
-
 # Caddy runs as user `caddy`; /home/lieuwe is 750 so Caddy can't reach files inside it.
 # One-time: grant traverse-only (o+x, NOT readable-listing) on your home dir.
 ssh -i ~/.ssh/id_contabo lieuwe@84.247.137.239 'chmod o+x /home/lieuwe'
 
-# Sync the build (16k small annotation files — first run is a few minutes, then incremental).
-rsync -az --delete -e "ssh -i ~/.ssh/id_contabo" \
-  explorer/dist/ lieuwe@84.247.137.239:~/apps/mapexplorer/dist/
+# Build, sync to a versioned release, validate OpenTracker, then atomically activate.
+VPS_HOST=contabo bash explorer/deploy/publiceer.sh
 
 # Ship the Caddy site config alongside it.
 scp -i ~/.ssh/id_contabo explorer/deploy/mapexplorer.caddyfile \
@@ -45,10 +42,19 @@ scp -i ~/.ssh/id_contabo explorer/deploy/mapexplorer.caddyfile \
 
 ## Redeploy after changes
 
-Rerun the **Build + upload** block (the `--delete` rsync syncs new data/annotations).
-No Caddy or DNS changes needed.
+Run `bash explorer/deploy/publiceer.sh`. The script hard-links the current release as
+an rsync base, uploads the new build, verifies every HTML file, and only then changes
+the live `dist` symlink. No Caddy or DNS changes are needed.
 
-## Revert
+## Roll back
+
+```bash
+bash explorer/deploy/publiceer.sh --terug
+```
+
+Rollback also validates the previous release before activating it.
+
+## Remove the site
 
 - Remove site: `sudo rm /etc/caddy/sites.d/mapexplorer.caddyfile && sudo systemctl reload caddy`
 - Undo the traverse bit: `chmod o-x /home/lieuwe`
