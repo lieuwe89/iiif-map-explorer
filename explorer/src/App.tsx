@@ -17,7 +17,17 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
       attribution: "© OpenStreetMap contributors",
     },
   },
-  layers: [{ id: "osm", type: "raster", source: "osm" }],
+  // Quiet basemap: same OSM tiles, drained of colour and faded towards white, so the pink
+  // outlines and the draped maps carry the picture.
+  layers: [
+    { id: "paper", type: "background", paint: { "background-color": "#fff" } },
+    {
+      id: "osm",
+      type: "raster",
+      source: "osm",
+      paint: { "raster-saturation": -0.9, "raster-contrast": -0.1, "raster-opacity": 0.65 },
+    },
+  ],
 };
 
 const DEFAULT_FILTERS: Filters = { yearMin: 1400, yearMax: 2025, sizeMin: 0.01, sizeMax: 100000, hideUndated: false };
