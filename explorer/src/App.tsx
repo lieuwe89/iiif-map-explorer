@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
 import type { FeatureCollection } from "geojson";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -23,9 +24,35 @@ const DEFAULT_FILTERS: Filters = { yearMin: 1400, yearMax: 2025, sizeMin: 0.01, 
 const PAGE_SIZE = 25;
 const EMPTY = { type: "FeatureCollection", features: [] } as const;
 
+const YEAR_MIN = 1400;
+const YEAR_MAX = 2025;
+const BIN = 25; // years per histogram bar
+const CENTURIES = [1500, 1600, 1700, 1800, 1900, 2000];
+const INK = "#1a1a1a";
+
 const fmtSize = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(v < 1 ? 2 : 1));
 // IIIF thumbnail — width-constrained so aspect is always preserved (no squish), alpha corners intact.
 const thumbOf = (id: string) => `https://images.memorix.nl/gra/iiif/${id}/full/300,/0/default.png`;
+
+// List thumbnail: the georeferenced image itself (one request per row, no Memorix lookup).
+const listThumbOf = (id: string) => `https://images.memorix.nl/gra/iiif/${id}/full/96,/0/default.png`;
+const fmtYear = (p: FootprintProperties) => (p.dateStart == null ? "undated" : String(p.dateStart));
+
+const boundsOf = (f: FootprintFeature): [[number, number], [number, number]] => {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  const walk = (c: unknown): void => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === "number") {
+      const [x, y] = c as number[];
+      if (x < w) w = x;
+      if (x > e) e = x;
+      if (y < s) s = y;
+      if (y > n) n = y;
+    } else c.forEach(walk);
+  };
+  walk((f.geometry as { coordinates: unknown }).coordinates);
+  return [[w, s], [e, n]];
+};
 
 const bboxOf = (m: maplibregl.Map): BBox => {
   const b = m.getBounds();
@@ -103,6 +130,56 @@ function DualRange({
   );
 }
 
+// Single-thumb slider styled like DualRange (square thumb, pink fill).
+function Range({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
+  return (
+    <input
+      type="range"
+      className="range"
+      aria-label={label}
+      min={0}
+      max={1}
+      step={0.05}
+      value={value}
+      style={{ "--p": `${value * 100}%` } as React.CSSProperties}
+      onChange={(e) => onChange(+e.target.value)}
+    />
+  );
+}
+
+function MapRow({
+  p,
+  on,
+  onPick,
+  onHover,
+}: {
+  p: FootprintProperties;
+  on: boolean;
+  onPick: () => void;
+  onHover: (id: string | null) => void;
+}) {
+  return (
+    <li className={on ? "on" : ""}>
+      <button
+        type="button"
+        onClick={onPick}
+        onMouseEnter={() => onHover(p.id)}
+        onMouseLeave={() => onHover(null)}
+        onFocus={() => onHover(p.id)}
+        onBlur={() => onHover(null)}
+      >
+        <img src={listThumbOf(p.id)} alt="" loading="lazy" />
+        <span className="txt">
+          <span className="tt">{p.title || "(untitled)"}</span>
+          <span className="mm">
+            {fmtYear(p)} · {fmtSize(p.sizeKm2)} km²
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 // Location search via Photon (komoot — free, no key, OSM data). Type-ahead, biased to
 // Groningen; picking a result flies/fits the basemap there and drops a pin. The viewport-fit
 // ranking then surfaces the Maps in view — search only moves the camera.
@@ -167,7 +244,7 @@ function GeoSearch({ map }: { map: { current: maplibregl.Map | null } }) {
       m.flyTo({ center: [lon, lat], zoom: 13, duration: 800 });
     }
     markerRef.current?.remove();
-    markerRef.current = new maplibregl.Marker({ color: "#1366d6" }).setLngLat([lon, lat]).addTo(m);
+    markerRef.current = new maplibregl.Marker({ color: INK }).setLngLat([lon, lat]).addTo(m);
     setQ(mainLabel(f));
     setOpen(false);
   };
@@ -278,6 +355,11 @@ export default function App() {
   const [opacity, setOpacity] = useState(0.85);
   const [hideOutlines, setHideOutlines] = useState(false);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [pageItems, setPageItems] = useState<FootprintProperties[]>([]);
+  const [hist, setHist] = useState<number[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [moreTitle, setMoreTitle] = useState(false);
 
   // Render the current page slice (+ the pinned selection) into the GeoJSON source.
   const renderPage = useCallback(() => {
@@ -285,6 +367,7 @@ export default function App() {
     if (!map || !map.getSource("fp")) return;
     const start = pageRef.current * PAGE_SIZE;
     const slice = rankedRef.current.slice(start, start + PAGE_SIZE);
+    setPageItems(slice.map((f) => f.properties));
     const sel = selectedRef.current;
     if (sel && !slice.some((f) => f.properties.id === sel.id)) {
       const selFeat = allRef.current.find((f) => f.properties.id === sel.id);
@@ -320,6 +403,12 @@ export default function App() {
       allRef.current = raw.features;
       for (const ft of raw.features) propsById.current.set(ft.properties.id, ft.properties);
       setTotal(raw.features.length);
+      const bins = new Array(Math.ceil((YEAR_MAX - YEAR_MIN) / BIN)).fill(0);
+      for (const ft of raw.features) {
+        const y = ft.properties.dateStart;
+        if (y != null && y >= YEAR_MIN && y <= YEAR_MAX) bins[Math.min(bins.length - 1, Math.floor((y - YEAR_MIN) / BIN))]++;
+      }
+      setHist(bins);
 
       map.addSource("fp", { type: "geojson", data: EMPTY as unknown as FeatureCollection, generateId: true });
       map.addSource("centroids", { type: "geojson", data: EMPTY as unknown as FeatureCollection });
@@ -374,13 +463,13 @@ export default function App() {
         paint: { "line-color": "#ff2e88", "line-width": 3, "line-opacity": 1 },
       });
 
-      // Highlight (blue) for the chooser row the cursor is over — shows which stacked Map is which.
+      // Highlight (ink) for the list row the cursor is over — shows which stacked Map is which.
       map.addLayer({
         id: "fp-hover",
         type: "line",
         source: "fp",
         filter: ["==", ["get", "id"], " "],
-        paint: { "line-color": "#1366d6", "line-width": 4, "line-opacity": 1 },
+        paint: { "line-color": INK, "line-width": 3, "line-opacity": 1 },
       });
 
       let hoveredId: number | undefined;
@@ -421,6 +510,14 @@ export default function App() {
         setSelected(cands[0] ?? null);
       });
 
+      // Shared link: ?map=<id> drapes that map and frames it.
+      const want = new URLSearchParams(location.search).get("map");
+      const wanted = want ? raw.features.find((f) => f.properties.id === want) : undefined;
+      if (wanted) {
+        setSelected(wanted.properties);
+        map.fitBounds(boundsOf(wanted), { padding: { top: 60, bottom: 60, left: 360, right: 60 }, duration: 0 });
+      }
+
       setReady(true);
       recompute();
       map.on("moveend", recompute);
@@ -445,6 +542,16 @@ export default function App() {
     }
     if (ready) renderPage();
   }, [selected, ready, renderPage]);
+
+  // Keep ?map= in step with the draped map, so the address bar is always the shareable link.
+  useEffect(() => {
+    if (!ready) return;
+    const url = new URL(location.href);
+    if (selected) url.searchParams.set("map", selected.id);
+    else url.searchParams.delete("map");
+    history.replaceState(null, "", url);
+    setMoreTitle(false);
+  }, [selected, ready]);
 
   useEffect(() => {
     filtersRef.current = filters;
@@ -537,6 +644,44 @@ export default function App() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2200);
   };
+  const copyLink = () =>
+    copyText(location.href).then((ok) => showToast(ok ? "Link copied to clipboard" : "Couldn’t copy to clipboard"));
+  const histMax = useMemo(() => Math.max(1, ...hist), [hist]);
+  const allYears = filters.yearMin === YEAR_MIN && filters.yearMax === YEAR_MAX;
+  const allSizes = filters.sizeMin <= 0.01 && filters.sizeMax >= 1e5;
+  const centuryEnd = (c: number) => Math.min(c + 99, YEAR_MAX);
+  const pick = (p: FootprintProperties) => {
+    setCandidates([]);
+    setSelected(p);
+  };
+  const remove = () => {
+    setCandidates([]);
+    setSelected(null);
+  };
+  const showFilters = !selected || filtersOpen;
+
+  const display = (
+    <>
+      <div className="row">
+        <div className="lbl">
+          <span>Opacity</span>
+          <span className="val">{Math.round(opacity * 100)}%</span>
+        </div>
+        <Range value={opacity} onChange={setOpacity} label="Opacity of the draped map" />
+      </div>
+      {/* Only acts while a map is draped: without one you need the outlines to pick. */}
+      <button
+        type="button"
+        className="btn wide"
+        aria-pressed={hideOutlines}
+        disabled={!selected}
+        onClick={() => setHideOutlines((v) => !v)}
+      >
+        {hideOutlines ? "Show outlines" : "Hide outlines"}
+      </button>
+    </>
+  );
+
   const copyManifest = () => {
     if (!manifestUrl) return;
     copyText(manifestUrl).then((ok) =>
@@ -548,112 +693,201 @@ export default function App() {
     <>
       <div id="map" />
       <GeoSearch map={mapRef} />
-      <div className="panel">
-        <h1>IIIF Map Explorer</h1>
-        <div className="sub">
-          Groningen · {total.toLocaleString()} georeferenced maps
+      <div className={collapsed ? "panel collapsed" : "panel"}>
+        <div className="hdr">
+          <h1>IIIF Map Explorer</h1>
+          <button
+            type="button"
+            className="btn icon"
+            aria-label={collapsed ? "Expand panel" : "Collapse panel"}
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed((v) => !v)}
+          >
+            {collapsed ? "+" : "–"}
+          </button>
         </div>
+        {!collapsed && (
+          <>
+            {showFilters ? (
+              <div className="sub">
+                <span>Groningen · {total.toLocaleString()} georeferenced maps</span>
+                {selected && (
+                  <button type="button" className="link" onClick={() => setFiltersOpen(false)}>
+                    Hide filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="sub">
+                <span>
+                {allYears ? "All years" : `Year ${filters.yearMin}–${filters.yearMax}`} ·{" "}
+                {allSizes ? "all sizes" : `${fmtSize(filters.sizeMin)}–${fmtSize(filters.sizeMax)} km²`}
+                {filters.hideUndated && " · dated only"}
+                </span>
+                <button type="button" className="link" onClick={() => setFiltersOpen(true)}>
+                  Filters
+                </button>
+              </div>
+            )}
 
-        <div className="row">
-          <label>
-            Year {filters.yearMin}–{filters.yearMax}
-          </label>
-          <DualRange
-            min={1400}
-            max={2025}
-            step={1}
-            low={filters.yearMin}
-            high={filters.yearMax}
-            onChange={(lo, hi) => setFilters((f) => ({ ...f, yearMin: lo, yearMax: hi }))}
-          />
-        </div>
+            {showFilters && (
+              <>
+                <div className="row">
+                  <div className="lbl">
+                    <span>Year</span>
+                    <span className="val">
+                      {filters.yearMin} – {filters.yearMax}
+                    </span>
+                  </div>
+                  <div className="hist" aria-hidden="true">
+                    {hist.map((n, i) => {
+                      const y = YEAR_MIN + i * BIN;
+                      const inRange = y + BIN > filters.yearMin && y <= filters.yearMax;
+                      return (
+                        <i
+                          key={i}
+                          className={inRange ? "in" : ""}
+                          style={{ height: `${n ? Math.max(4, Math.sqrt(n / histMax) * 100) : 0}%` }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <DualRange
+                    min={YEAR_MIN}
+                    max={YEAR_MAX}
+                    step={1}
+                    low={filters.yearMin}
+                    high={filters.yearMax}
+                    onChange={(lo, hi) => setFilters((f) => ({ ...f, yearMin: lo, yearMax: hi }))}
+                  />
+                  <div className="chips">
+                    {CENTURIES.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className="chip"
+                        aria-pressed={!allYears && filters.yearMin <= c && filters.yearMax >= centuryEnd(c)}
+                        onClick={() => setFilters((f) => ({ ...f, yearMin: c, yearMax: centuryEnd(c) }))}
+                      >
+                        {c / 100 + 1}
+                        {c === 2000 ? "st" : "th"}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="chip"
+                      aria-pressed={allYears}
+                      onClick={() => setFilters((f) => ({ ...f, yearMin: YEAR_MIN, yearMax: YEAR_MAX }))}
+                    >
+                      All
+                    </button>
+                  </div>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={filters.hideUndated}
+                      onChange={(e) => setFilters((f) => ({ ...f, hideUndated: e.target.checked }))}
+                    />
+                    Hide maps without a date
+                  </label>
+                </div>
 
-        <div className="row">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={filters.hideUndated}
-              onChange={(e) => setFilters((f) => ({ ...f, hideUndated: e.target.checked }))}
-            />
-            Hide maps without a known date
-          </label>
-        </div>
+                <div className="row">
+                  <div className="lbl">
+                    <span>Map size</span>
+                    <span className="val">
+                      {fmtSize(filters.sizeMin)} – {fmtSize(filters.sizeMax)} km²
+                    </span>
+                  </div>
+                  <DualRange
+                    min={-2}
+                    max={5}
+                    step={0.1}
+                    low={Math.log10(Math.max(filters.sizeMin, 0.01))}
+                    high={Math.log10(Math.min(filters.sizeMax, 1e5))}
+                    onChange={(lo, hi) => setFilters((f) => ({ ...f, sizeMin: 10 ** lo, sizeMax: 10 ** hi }))}
+                  />
+                </div>
+              </>
+            )}
 
-        <div className="row">
-          <label>
-            Map size {fmtSize(filters.sizeMin)}–{fmtSize(filters.sizeMax)} km²
-          </label>
-          <DualRange
-            min={-2}
-            max={5}
-            step={0.1}
-            low={Math.log10(Math.max(filters.sizeMin, 0.01))}
-            high={Math.log10(Math.min(filters.sizeMax, 1e5))}
-            onChange={(lo, hi) => setFilters((f) => ({ ...f, sizeMin: 10 ** lo, sizeMax: 10 ** hi }))}
-          />
-        </div>
+            {selected ? (
+              <div className="sel">
+                <div className="sel-hdr">
+                  <span>On the map</span>
+                  <button type="button" className="link" onClick={remove}>
+                    ✕ Remove
+                  </button>
+                </div>
+                {thumb ? <img src={thumb} alt="" /> : <div className="thumbph" />}
+                <div className={moreTitle ? "t" : "t clamp"}>{selected.title || "(untitled)"}</div>
+                <div className="mm">
+                  {selected.dateStart ?? "?"}
+                  {selected.dateEnd != null && selected.dateEnd !== selected.dateStart ? `–${selected.dateEnd}` : ""} ·{" "}
+                  {fmtSize(selected.sizeKm2)} km²
+                  {(selected.title?.length ?? 0) > 110 && (
+                    <button type="button" className="link" onClick={() => setMoreTitle((v) => !v)}>
+                      {moreTitle ? "Less" : "More"}
+                    </button>
+                  )}
+                </div>
+                {display}
+                <div className="actions">
+                  <button type="button" className="link" onClick={copyLink}>
+                    Copy link to this map
+                  </button>
+                  <button type="button" className="link" onClick={copyManifest} disabled={!manifestUrl}>
+                    Copy IIIF manifest
+                  </button>
+                  <a className="link" href={selected.sourceUrl} target="_blank" rel="noreferrer">
+                    View on Beeldbank ↗
+                  </a>
+                </div>
+              </div>
+            ) : (
+              display
+            )}
 
-        <div className="row">
-          <label>Overlay opacity {opacity.toFixed(2)}</label>
-          <input type="range" min={0} max={1} step={0.05} value={opacity} style={{ width: "100%" }}
-            onChange={(e) => setOpacity(+e.target.value)} />
-        </div>
+            {candidates.length > 1 && (
+              <div className="row">
+                <div className="lbl">
+                  <span>{candidates.length} maps here</span>
+                  <span className="val">pick another</span>
+                </div>
+                <ul className="maplist stack">
+                  {candidates.map((c) => (
+                    <MapRow key={c.id} p={c} on={selected?.id === c.id} onPick={() => setSelected(c)} onHover={setHoverId} />
+                  ))}
+                </ul>
+              </div>
+            )}
 
-        {/* Only acts while a map is draped: without one you need the outlines to pick. */}
-        <button type="button" className="toggle" aria-pressed={hideOutlines} onClick={() => setHideOutlines((v) => !v)}>
-          {hideOutlines ? "Show outlines" : "Hide outlines"}
-        </button>
-
-        <div className="row">
-          <label>
-            Outlines {from}–{to} of {inView.toLocaleString()} in view
-          </label>
-          <div className="pager">
-            <button onClick={() => go(-1)} disabled={page <= 0}>‹ Prev</button>
-            <span className="sub" style={{ margin: 0 }}>
-              page {page + 1} / {pageCount}
-            </span>
-            <button onClick={() => go(1)} disabled={page >= pageCount - 1}>Next ›</button>
-          </div>
-        </div>
-
-        {candidates.length > 1 && (
-          <div className="stack">
-            <div className="sub" style={{ margin: "8px 0 4px" }}>
-              {candidates.length} maps here — pick one:
+            <div className="row">
+              <div className="lbl">
+                <span>Maps in view</span>
+                <span className="val">
+                  {from}–{to} of {inView.toLocaleString()}
+                </span>
+              </div>
+              {!selected && <div className="mm">Click an outline or a row to drape that map.</div>}
+              <ul className="maplist">
+                {pageItems.map((p) => (
+                  <MapRow key={p.id} p={p} on={selected?.id === p.id} onPick={() => pick(p)} onHover={setHoverId} />
+                ))}
+              </ul>
+              <div className="pager">
+                <button type="button" className="btn" onClick={() => go(-1)} disabled={page <= 0}>
+                  ‹ Prev
+                </button>
+                <span className="mm">
+                  {page + 1} / {pageCount}
+                </span>
+                <button type="button" className="btn" onClick={() => go(1)} disabled={page >= pageCount - 1}>
+                  Next ›
+                </button>
+              </div>
             </div>
-            <ul className="stacklist">
-              {candidates.map((c) => (
-                <li
-                  key={c.id}
-                  className={selected?.id === c.id ? "on" : ""}
-                  onClick={() => setSelected(c)}
-                  onMouseEnter={() => setHoverId(c.id)}
-                  onMouseLeave={() => setHoverId(null)}
-                >
-                  <span className="tt">{c.title || "(untitled)"}</span>
-                  <span className="mm">{(c.dateStart ?? "?") + " · " + fmtSize(c.sizeKm2) + " km²"}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {selected ? (
-          <div className="sel">
-            <div className="sel-hdr">Selected</div>
-            {thumb ? <img src={thumb} alt="" /> : <div className="thumbph" />}
-            <div className="t">{selected.title || "(untitled)"}</div>
-            <div className="sub">
-              {selected.dateStart ?? "?"}–{selected.dateEnd ?? "?"} · {selected.sizeKm2} km²
-            </div>
-            <a href={selected.sourceUrl} target="_blank" rel="noreferrer">View on Beeldbank ↗</a>
-            <div className="pager" style={{ marginTop: 8 }}>
-              <button onClick={copyManifest} disabled={!manifestUrl}>Get IIIF manifest</button>
-              <button onClick={() => setSelected(null)}>✕ hide overlay</button>
-            </div>
-          </div>
-        ) : (
-          <div className="sub muted">Click an outline to drape that map.</div>
+          </>
         )}
       </div>
       {toast && <div className="toast">{toast}</div>}
