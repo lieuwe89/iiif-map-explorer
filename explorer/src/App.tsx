@@ -17,7 +17,7 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
       attribution: "© OpenStreetMap contributors",
     },
   },
-  // Quiet basemap: same OSM tiles, drained of colour and faded towards white, so the pink
+  // Quiet basemap: same OSM tiles, drained of colour and faded towards white, so the teal
   // outlines and the draped maps carry the picture.
   layers: [
     { id: "paper", type: "background", paint: { "background-color": "#fff" } },
@@ -38,6 +38,7 @@ const YEAR_MIN = 1400;
 const YEAR_MAX = 2025;
 const BIN = 25; // years per histogram bar
 const CENTURIES = [1500, 1600, 1700, 1800, 1900, 2000];
+const ACCENT = "#00a396"; // teal: outlines, dots and UI accent (keep in step with --accent in index.css)
 const INK = "#1a1a1a";
 
 const fmtSize = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(v < 1 ? 2 : 1));
@@ -140,7 +141,7 @@ function DualRange({
   );
 }
 
-// Single-thumb slider styled like DualRange (square thumb, pink fill).
+// Single-thumb slider styled like DualRange (square thumb, accent fill).
 function Range({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return (
     <input
@@ -432,19 +433,19 @@ export default function App() {
         source: "centroids",
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 1, 11, 3],
-          "circle-color": "#ff2e88",
+          "circle-color": ACCENT,
           "circle-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0.12, 10, 0.25, 12, 0.45],
         },
       });
 
       // Invisible fill = a full-footprint click/hover target (interaction ignores paint opacity);
-      // tinted only on hover so outlines never compound into "pink soup".
+      // tinted only on hover so outlines never compound into "colour soup".
       map.addLayer({
         id: "fp-fill",
         type: "fill",
         source: "fp",
         paint: {
-          "fill-color": "#ff2e88",
+          "fill-color": ACCENT,
           "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.12, 0],
         },
       });
@@ -463,7 +464,7 @@ export default function App() {
         type: "line",
         source: "fp",
         paint: {
-          "line-color": "#ff2e88",
+          "line-color": ACCENT,
           "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 2.2, 1.4],
           "line-opacity": 0.85,
         },
@@ -475,7 +476,7 @@ export default function App() {
         type: "line",
         source: "fp",
         filter: ["==", ["get", "id"], "\u0000"],
-        paint: { "line-color": "#ff2e88", "line-width": 3, "line-opacity": 1 },
+        paint: { "line-color": ACCENT, "line-width": 3, "line-opacity": 1 },
       });
 
       // Highlight (ink) for the list row the cursor is over — shows which stacked Map is which.
@@ -643,7 +644,7 @@ export default function App() {
     warpedRef.current?.setOpacity(opacity);
   }, [opacity]);
 
-  // Hide all pink chrome (browse outlines, the draped map's highlight, locator dots) while a Map
+  // Hide all outline chrome (browse outlines, the draped map's highlight, locator dots) while a Map
   // is draped, so the warped imagery reads clean. fp-fill (invisible) stays, so you can still
   // click to drape another Map. Only takes effect when something is draped — otherwise the empty
   // basemap would have nothing on it.
