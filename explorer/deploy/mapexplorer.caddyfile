@@ -1,4 +1,7 @@
 mapexplorer.lieuwejongsma.nl {
+	log {
+		output file /var/lib/caddy/access.log
+	}
 	encode gzip zstd
 	root * /home/lieuwe/apps/mapexplorer/dist
 	file_server
