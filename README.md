@@ -70,7 +70,42 @@ VPS deploy steps are in [explorer/deploy/DEPLOY.md](explorer/deploy/DEPLOY.md).
 
 ## Adding a Source
 
-**Another Vitec Memorix (Picturae) beeldbank** needs no code, only a config file: copy `adapters/beeldbank/sources/groningen.json` to `sources/<id>.json`, fill in the archive's API key, IIIF and download bases, the facet that marks georeferenced Records (or `null` to scan all Records), the date field, the detail-page URL, the provider and the Explorer settings, then run the commands above with `SOURCE=<id>`. One condition: the archive must already have georeferenced its maps in Memorix (Assets flagged `isgeotiff`, served as GeoJP2), north-up in WGS84. The harvester refuses projected or rotated georeferencing with a named error rather than guessing.
+### Your own Vitec (Memorix / Picturae) beeldbank
+
+Archives that run their beeldbank on Vitec's Memorix platform (the Mediabank API) need **no code, only a config file**.
+
+**Check first.** The harvester reads georeferencing from the GeoJP2 files, so it only works if the archive has already georeferenced its maps *in Memorix*: Assets flagged `isgeotiff: true`, north-up, in WGS84 (EPSG:4326). Open one Record in the API (`<api>/media/<recordId>?apiKey=<key>`) and look for an asset with `"isgeotiff": true`. If there is none, there is nothing to harvest; the maps need georeferencing first (for example in the [Allmaps Editor](https://editor.allmaps.org)). Projected (e.g. RD, EPSG:28992) or rotated GeoJP2s are refused with a message that names the problem.
+
+**1. Find the values.** Open your archive's beeldbank in a browser, open the developer tools (Network tab) and search for an image or a record. You need:
+
+| Setting | Where to find it | Groningen |
+|---|---|---|
+| `memorix.api` | requests to `…/mediabank/media` | `https://webservices.memorix.nl/mediabank` |
+| `memorix.apiKey` | the `apiKey=` parameter of those requests (the site's own public key) | |
+| `memorix.iiif` | image requests: everything before `/<asset-uuid>/full/…` | `https://images.memorix.nl/gra/iiif` |
+| `memorix.download` | the download link of an asset | `https://images.memorix.nl/gra/download/mediabank` |
+| `memorix.georefFilter` | a facet that selects georeferenced Records; list the facets at `<api>/config?meta=1`. Use `null` if there is none (slower: every Record is scanned) | `search_t_gegeorefereerd:ja` |
+| `memorix.dateField` | the `field` name of the date in a Record's `metadata` | `date` |
+| `memorix.detailUrl` | a Record's page on the beeldbank, with `{recordId}` and `{assetId}` | `https://www.beeldbankgroningen.nl/beelden/detail/{recordId}/media/{assetId}` |
+
+**2. Write the config.** Copy [`adapters/beeldbank/sources/groningen.json`](adapters/beeldbank/sources/groningen.json) to `sources/<id>.json` and fill in the values above, plus:
+- `provider`: the archive's name and homepage, the collection name and the language of titles (`nl`, `en`…). These end up in every IIIF manifest.
+- `explorer`: the name shown in the panel, the start view (`center` as `[lng, lat]` and `zoom`), the `years` range of the date filter, the label of the link back to the archive, and `site` (public URL, page title, description, social-card text, optional `headHtml` for an analytics tag).
+
+**3. Try a small sample, then the lot.**
+
+```bash
+export SOURCE=<id>
+LIMIT=50 npm run harvest --workspace=@ime/adapter-beeldbank     # 50 maps, a minute or so
+npm run manifests --workspace=@ime/adapter-beeldbank            # manifests/ + source.json
+npm run check     --workspace=@ime/adapter-beeldbank            # every annotation parses in Allmaps
+```
+
+Look at `out/<id>/footprints.geojson`. If maps are missing or rejected, the harvester prints why (first failures are logged). Then run the full harvest (`LIMIT=20000 CONC=4`; it is resumable, so just re-run it if it is interrupted). Set `SITE_URL` if the public address differs from `site.url`.
+
+**4. Build the site.** Copy `footprints.geojson`, `source.json`, `annotations/` and `manifests/` from `out/<id>/` into `explorer/public/`, put your own `og-image.jpg` (1200×630) and `favicon.svg` there, and run `npm run build --workspace=@ime/explorer`. `explorer/dist/` is a static site you can host anywhere; the Caddy and rsync setup in [explorer/deploy/DEPLOY.md](explorer/deploy/DEPLOY.md) is one example. Serve `/manifests` and `/annotations` with CORS if you want other IIIF viewers to open them.
+
+Be considerate of the archive's servers: the harvester already limits concurrency and retries politely, but ask the archive before a full run, and keep to their terms of use for the images.
 
 **Any other collection:** write an adapter under `adapters/<source>/` that emits these static artifacts for the collection:
 1. a **Footprints Index** (every map's outline polygon + minimal metadata + annotation URL),
