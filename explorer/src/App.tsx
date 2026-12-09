@@ -713,7 +713,9 @@ export default function App() {
       <GeoSearch map={mapRef} />
       <div className={collapsed ? "panel collapsed" : "panel"}>
         <div className="hdr">
-          <h1>IIIF Map Explorer</h1>
+          <h1>
+            <img className="logo" src="/logo-inline.svg" alt="IIIF Map Explorer" />
+          </h1>
           <button
             type="button"
             className="btn icon"

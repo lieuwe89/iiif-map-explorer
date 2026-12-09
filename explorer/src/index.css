@@ -58,6 +58,14 @@ input {
 .panel h1 {
   font-size: 15px;
   margin: 0;
+  line-height: 0;
+}
+/* Wordmark: the favicon frame stands in for the o of Explorer (outlined IBM Plex Sans, see
+   public/logo*.svg). Cap height ≈ 13px here, a touch above the old 15px h1. */
+.panel h1 .logo {
+  display: block;
+  height: 18px;
+  width: auto;
 }
 .sub,
 .mm {
