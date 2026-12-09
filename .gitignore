@@ -16,3 +16,4 @@ DEVLOG.md
 # Generated harvest data (regenerate via the adapter; the live site rsyncs these in)
 explorer/public/footprints.geojson
 explorer/public/annotations/
+explorer/public/manifests/

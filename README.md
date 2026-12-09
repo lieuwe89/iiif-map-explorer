@@ -52,7 +52,7 @@ npm run dev   --workspace=@ime/explorer    # local dev server (Vite)
 npm run build --workspace=@ime/explorer    # static site → explorer/dist/
 ```
 
-The Explorer reads a Footprints Index + per-map annotations from `explorer/public/`. Generate them with the Beeldbank adapter (it writes to `adapters/beeldbank/out/`; copy `footprints.geojson` + `annotations/` into `explorer/public/`):
+The Explorer reads a Footprints Index + per-map annotations from `explorer/public/`. Generate them with the Beeldbank adapter (it writes to `adapters/beeldbank/out/`; copy `footprints.geojson` + `annotations/` + `manifests/` into `explorer/public/`). `npm run manifests -w @ime/adapter-beeldbank` writes a IIIF Presentation 3 manifest per map (metadata, embedded georeference, footprint as navPlace) from those two artifacts, no network needed:
 
 ```bash
 LIMIT=20000 CONC=4 npm run harvest --workspace=@ime/adapter-beeldbank

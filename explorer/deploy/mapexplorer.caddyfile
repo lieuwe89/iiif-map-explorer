@@ -3,6 +3,10 @@ mapexplorer.lieuwejongsma.nl {
 	root * /home/lieuwe/apps/mapexplorer/dist
 	file_server
 
+	# IIIF data is meant to be fetched by other viewers (Mirador, Allmaps, …).
+	@iiif path /manifests/* /annotations/*
+	header @iiif Access-Control-Allow-Origin "*"
+
 	# Content-hashed JS/CSS never change — cache hard. (HTML + data stay revalidated.)
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"

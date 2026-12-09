@@ -2,7 +2,7 @@
 
 Pure static site on the Contabo VPS (`84.247.137.239`, user `lieuwe`), served by Caddy
 `file_server`. No backend, no container — just the built `dist/` (index.html + hashed
-assets + `footprints.geojson` + 16,010 `annotations/*.json`). ~77 MB total.
+assets + `footprints.geojson` + 16,010 `annotations/*.json` + 16,010 `manifests/*.json`).
 
 ## Build + upload (no root needed)
 

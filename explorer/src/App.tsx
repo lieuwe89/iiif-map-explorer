@@ -482,17 +482,24 @@ export default function App() {
         paint: { "line-color": INK, "line-width": 3, "line-opacity": 1 },
       });
 
+      // Hover and click agree: of all Maps under the cursor, the smallest (most specific) one is
+      // outlined on hover, and that same one drapes on click.
       let hoveredId: number | undefined;
+      let hoveredMap: string | undefined;
       const clearHover = () => {
         if (hoveredId !== undefined) {
           map.setFeatureState({ source: "fp", id: hoveredId }, { hover: false });
           hoveredId = undefined;
+          hoveredMap = undefined;
         }
       };
       map.on("mousemove", "fp-fill", (e) => {
         if (!e.features?.length) return;
+        const top = e.features.reduce((a, b) => ((b.properties!.sizeKm2 as number) < (a.properties!.sizeKm2 as number) ? b : a));
+        if (top.id === hoveredId) return;
         clearHover();
-        hoveredId = e.features[0].id as number;
+        hoveredId = top.id as number;
+        hoveredMap = top.properties!.id as string;
         map.setFeatureState({ source: "fp", id: hoveredId }, { hover: true });
         map.getCanvas().style.cursor = "pointer";
       });
@@ -517,7 +524,7 @@ export default function App() {
         }
         cands.sort((a, b) => a.sizeKm2 - b.sizeKm2);
         setCandidates(cands);
-        setSelected(cands[0] ?? null);
+        setSelected(cands.find((c) => c.id === hoveredMap) ?? cands[0] ?? null);
       });
 
       // Shared link: ?map=<id> drapes that map and frames it.
@@ -594,8 +601,8 @@ export default function App() {
       setManifestUrl(null);
       return;
     }
-    // Instant fallback: the IIIF image we drape (geotiff). Upgraded to the original scan below.
-    setManifestUrl(`https://images.memorix.nl/gra/iiif/${selected.id}/info.json`);
+    // Our own IIIF Presentation manifest for this Map: metadata + embedded georeference.
+    setManifestUrl(`${location.origin}/manifests/${selected.id}.json`);
     let cancelled = false;
     const K = "fd45b590-346a-11e5-a2cb-0800200c9a66";
     fetch(`https://webservices.memorix.nl/mediabank/media/${selected.recordId}?apiKey=${K}`)
@@ -606,7 +613,6 @@ export default function App() {
         const orig = assets.find((a) => !a.isgeotiff) ?? assets[0];
         if (orig) {
           setThumb(`https://images.memorix.nl/gra/iiif/${orig.uuid}/full/400,/0/default.jpg`);
-          setManifestUrl(`https://images.memorix.nl/gra/iiif/${orig.uuid}/info.json`);
         } else {
           setThumb(thumbOf(selected.id));
         }
@@ -703,7 +709,7 @@ export default function App() {
   const copyManifest = () => {
     if (!manifestUrl) return;
     copyText(manifestUrl).then((ok) =>
-      showToast(ok ? "IIIF manifest copied to clipboard" : "Couldn’t copy to clipboard"),
+      showToast(ok ? "IIIF manifest link copied to clipboard" : "Couldn’t copy to clipboard"),
     );
   };
 
@@ -855,7 +861,7 @@ export default function App() {
                     Copy link to this map
                   </button>
                   <button type="button" className="link" onClick={copyManifest} disabled={!manifestUrl}>
-                    Copy IIIF manifest
+                    Copy IIIF manifest link
                   </button>
                   <a className="link" href={selected.sourceUrl} target="_blank" rel="noreferrer">
                     View on Beeldbank ↗
