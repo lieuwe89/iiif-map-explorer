@@ -600,6 +600,13 @@ export default function App() {
         </div>
 
         <div className="row">
+          <label className="check">
+            <input type="checkbox" checked={hideOutlines} onChange={(e) => setHideOutlines(e.target.checked)} />
+            Hide outlines while draped
+          </label>
+        </div>
+
+        <div className="row">
           <label>
             Outlines {from}–{to} of {inView.toLocaleString()} in view
           </label>
@@ -642,14 +649,6 @@ export default function App() {
               {selected.dateStart ?? "?"}–{selected.dateEnd ?? "?"} · {selected.sizeKm2} km²
             </div>
             <a href={selected.sourceUrl} target="_blank" rel="noreferrer">View on Beeldbank ↗</a>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={hideOutlines}
-                onChange={(e) => setHideOutlines(e.target.checked)}
-              />
-              Hide outlines while draped
-            </label>
             <div className="pager" style={{ marginTop: 8 }}>
               <button onClick={copyManifest} disabled={!manifestUrl}>Get IIIF manifest</button>
               <button onClick={() => setSelected(null)}>✕ hide overlay</button>
