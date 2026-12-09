@@ -8,8 +8,8 @@ import { PNG } from "pngjs";
 type Pt = [number, number];
 
 /** Fetch a small IIIF PNG (alpha intact) for nodata detection. Retries on 429/5xx. */
-export async function fetchReducedPng(assetId: string, width = 256): Promise<Buffer> {
-  const url = `https://images.memorix.nl/gra/iiif/${assetId}/full/${width},/0/default.png`;
+export async function fetchReducedPng(imageId: string, width = 256): Promise<Buffer> {
+  const url = `${imageId}/full/${width},/0/default.png`;
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(url);

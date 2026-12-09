@@ -1,0 +1,34 @@
+{
+  "id": "groningen",
+  "memorix": {
+    "api": "https://webservices.memorix.nl/mediabank",
+    "apiKey": "fd45b590-346a-11e5-a2cb-0800200c9a66",
+    "iiif": "https://images.memorix.nl/gra/iiif",
+    "download": "https://images.memorix.nl/gra/download/mediabank",
+    "georefFilter": "search_t_gegeorefereerd:ja",
+    "dateField": "date",
+    "detailUrl": "https://www.beeldbankgroningen.nl/beelden/detail/{recordId}/media/{assetId}"
+  },
+  "provider": {
+    "name": "Groninger Archieven",
+    "homepage": "https://www.groningerarchieven.nl/",
+    "collection": "Beeldbank Groningen",
+    "language": "nl"
+  },
+  "explorer": {
+    "name": "Groningen",
+    "center": [6.57, 53.22],
+    "zoom": 8,
+    "years": [1400, 2025],
+    "sourceLinkLabel": "View on Beeldbank",
+    "site": {
+      "url": "https://mapexplorer.lieuwejongsma.nl",
+      "title": "IIIF Map Explorer — Groningen",
+      "description": "Browse 16,010 georeferenced historical maps of Groningen from the Groninger Archieven, draped over a modern map.",
+      "author": "Lieuwe Jongsma",
+      "locale": "nl_NL",
+      "imageAlt": "A 17th-century map of Groningen draped over a modern map, among the teal outlines of thousands of other historical maps",
+      "headHtml": "<script async src=\"https://www.lieuwejongsma.nl/wp-content/plugins/open-tracker/assets/js/ot-tracker.js\" data-ot-rest-url=\"https://www.lieuwejongsma.nl/wp-json/open-tracker/v1\"></script>"
+    }
+  }
+}

@@ -1,10 +1,10 @@
 // Independent validation of the harvest output (not the harvester's self-report).
 // Proves every annotation round-trips through Allmaps' own parser.
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { parseAnnotation } from "@allmaps/annotation";
+import { loadSource, outDir } from "./config.js";
 
-const OUT = fileURLToPath(new URL("../out/", import.meta.url));
+const OUT = outDir(loadSource());
 
 const idx = JSON.parse(await readFile(`${OUT}footprints.geojson`, "utf8"));
 console.log("FootprintsIndex.type :", idx.type, "| features:", idx.features.length);

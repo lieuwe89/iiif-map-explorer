@@ -1,6 +1,6 @@
 # Beeldbank Adapter — Ubiquitous Language
 
-> Turns the Groninger Archieven Beeldbank (Picturae/Memorix) into the shared interchange: enumerate its georeferenced Maps and emit a Footprints Index plus one Georeference Annotation and one IIIF Manifest per Map. None of the terms below reach the Explorer — they stop at the interchange (see [../../CONTEXT-MAP.md](../../CONTEXT-MAP.md)).
+> Turns a Picturae/Memorix (Vitec) beeldbank — first the Groninger Archieven Beeldbank — into the shared interchange: enumerate its georeferenced Maps and emit a Footprints Index, a Source Config, and one Georeference Annotation and one IIIF Manifest per Map. Everything archive-specific sits in `sources/<id>.json` (chosen with `SOURCE`, default `groningen`); output goes to `out/<id>/`. None of the terms below reach the Explorer — they stop at the interchange (see [../../CONTEXT-MAP.md](../../CONTEXT-MAP.md)).
 
 ## Glossary
 
@@ -12,6 +12,9 @@ The digital file behind a Record, identified by an **Asset-UUID** — the key fo
 
 ### isgeotiff
 The Beeldbank's per-Asset boolean marking an Asset as georeferenced. The Adapter queries only georeferenced Records server-side (`fq[]=search_t_gegeorefereerd:ja`, ~16,106 Records of ~310k), then takes each Record's first Asset with `isgeotiff: true` as its Map. Some Records carry two such Assets; they are duplicate uploads of the same warp, so only one is kept. A Beeldbank concept only; it never reaches the Explorer — only the resulting Georeference Annotation does.
+
+### Original scan
+A Record's first Asset *without* `isgeotiff`: the unwarped scan. Its IIIF service goes into the Footprints Index as `originalImage`, so the Explorer can show an upright thumbnail without calling Memorix.
 
 ### Centroid
 The single lat/lng point a Record exposes via `mapdata.center`. A coarse locator only — not the Footprint. The Adapter must still derive the true Footprint from the GeoJP2.

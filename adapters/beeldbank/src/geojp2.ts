@@ -46,10 +46,35 @@ function parseGeoTiff(tiff: Buffer) {
     const base = u32(t.valOff); // count*8 > 4 => the field is an offset
     return Array.from({ length: t.count }, (_, k) => f64(base + k * 8));
   };
+  const shorts = (tag: number): number[] | null => {
+    const t = tags[tag];
+    if (!t) return null;
+    const base = t.count * 2 > 4 ? u32(t.valOff) : t.valOff;
+    return Array.from({ length: t.count }, (_, k) => u16(base + k * 2));
+  };
+  checkCrs(shorts(34735));
   const scale = doubles(33550); // ModelPixelScale [sx, sy, sz]
   const tie = doubles(33922); // ModelTiepoint [i, j, k, X, Y, Z]
-  if (!scale || !tie) throw new Error("missing ModelPixelScale/ModelTiepoint");
+  if (!scale || !tie) {
+    if (tags[34264]) throw new Error("rotated/sheared georeferencing (ModelTransformation) is not supported, only north-up");
+    throw new Error("missing ModelPixelScale/ModelTiepoint");
+  }
   return { scale, tie };
+}
+
+/**
+ * The bounds are used as WGS84 lon/lat, so refuse anything else with a clear message instead of
+ * letting a projected map (e.g. RD New, EPSG:28992) fail the sanity check without a word.
+ * GeoKeyDirectory: header [1, 1, 0, count], then [key, location, count, value] per key.
+ */
+function checkCrs(dir: number[] | null) {
+  if (!dir) return; // no GeoKeys: nothing to check, the bounds check still applies
+  const keys = new Map<number, number>();
+  for (let k = 4; k + 3 < dir.length; k += 4) if (dir[k + 1] === 0) keys.set(dir[k], dir[k + 3]);
+  const model = keys.get(1024); // GTModelType: 1 projected, 2 geographic
+  if (model === 1) throw new Error(`projected CRS (EPSG:${keys.get(3072) ?? "?"}) is not supported, only WGS84 lon/lat`);
+  const geo = keys.get(2048); // GeographicType
+  if (geo !== undefined && geo !== 4326) throw new Error(`geographic CRS EPSG:${geo} is not supported, only WGS84 (EPSG:4326)`);
 }
 
 export function boundsFromGeoJp2(buf: Buffer, width: number, height: number): Bounds {

@@ -1,7 +1,7 @@
 {
   "name": "@ime/adapter-beeldbank",
   "version": "0.0.0",
-  "description": "Source Adapter: Beeldbank Groningen (Picturae/Memorix) -> interchange.",
+  "description": "Source Adapter: Picturae/Memorix (Vitec) beeldbanken, first Beeldbank Groningen -> interchange.",
   "type": "module",
   "scripts": {
     "harvest": "tsx src/harvest.ts",

@@ -1,18 +1,34 @@
 // Harvester: enumerate -> stream GeoJP2 front box -> bounds -> annotation + index.
 // Run a sample:  LIMIT=50 npm run harvest -w @ime/adapter-beeldbank
 // Run the lot:   LIMIT=20000 CONC=4 npm run harvest -w @ime/adapter-beeldbank
+// Another Source: SOURCE=<id> (reads sources/<id>.json, writes out/<id>/)
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { loadSource, outDir } from "./config.js";
 import { enumerateGeoreferenced, type GeoMap } from "./memorix.js";
 import { fetchGeoJp2Head, boundsFromGeoJp2, type Bounds } from "./geojp2.js";
 import { buildAnnotation, footprintPolygon, sizeKm2 } from "./annotation.js";
 import { detectMaskPolygon, fetchReducedPng } from "./mask.js";
-import type { FootprintFeature, FootprintsIndex } from "@ime/interchange";
+import type { FootprintFeature, FootprintProperties, FootprintsIndex } from "@ime/interchange";
 
 const LIMIT = Number(process.env.LIMIT ?? 50);
 const CONC = Number(process.env.CONC ?? 4);
-const OUT = fileURLToPath(new URL("../out/", import.meta.url));
+const SRC = loadSource();
+const OUT = outDir(SRC);
+const imageOf = (assetId: string) => `${SRC.memorix.iiif}/${assetId}`;
+
+/** The Footprints Index properties that come straight from the enumeration (no imagery needed). */
+const describe = (m: GeoMap): Omit<FootprintProperties, "sizeKm2"> => ({
+  id: m.assetId,
+  recordId: m.recordId,
+  title: m.title,
+  dateStart: m.dateStart,
+  dateEnd: m.dateEnd,
+  annotationUrl: `annotations/${m.assetId}.json`,
+  sourceUrl: m.sourceUrl,
+  image: imageOf(m.assetId),
+  ...(m.originalAssetId ? { originalImage: imageOf(m.originalAssetId) } : {}),
+});
 
 /** Bounded-concurrency worker pool. */
 async function pool<T>(items: T[], conc: number, fn: (item: T, i: number) => Promise<void>) {
@@ -56,20 +72,26 @@ async function main() {
     console.log(`Loaded cached enumeration: ${maps.length} maps.`);
   } else {
     console.log(`Enumerating georeferenced maps (limit ${LIMIT})…`);
-    maps = await enumerateGeoreferenced(LIMIT, (seen, geo, pages) =>
+    maps = await enumerateGeoreferenced(SRC, LIMIT, (seen, geo, pages) =>
       console.log(`  …scanned ${seen} records / ${geo} georeferenced (page ${pages})`),
     );
     await writeFile(`${OUT}maps.json`, JSON.stringify(maps));
   }
 
   // Resume — seed from the existing index and skip already-harvested maps
-  // (long background runs get SIGTERM'd; re-run until complete).
+  // (long background runs get SIGTERM'd; re-run until complete). Their descriptive properties
+  // are refreshed from the enumeration, so delete maps.json and re-run to pick up new metadata.
   const features: FootprintFeature[] = [];
   const doneIds = new Set<string>();
   if (existsSync(`${OUT}footprints.geojson`)) {
     const prev: FootprintsIndex = JSON.parse(readFileSync(`${OUT}footprints.geojson`, "utf8"));
-    features.push(...prev.features);
-    for (const f of prev.features) doneIds.add(f.properties.id);
+    const byId = new Map(maps.map((m) => [m.assetId, m]));
+    for (const f of prev.features) {
+      const m = byId.get(f.properties.id);
+      if (m) f.properties = { ...describe(m), sizeKm2: f.properties.sizeKm2 };
+      features.push(f);
+      doneIds.add(f.properties.id);
+    }
     console.log(`Resuming: ${doneIds.size} already harvested.`);
   }
   console.log(`Harvesting ${maps.length - doneIds.size} of ${maps.length} (concurrency ${CONC})…`);
@@ -90,14 +112,14 @@ async function main() {
     if (doneIds.has(m.assetId)) return;
     try {
       // North-up affine from the GeoJP2 front box.
-      const head = await fetchGeoJp2Head(`https://images.memorix.nl/gra/download/mediabank/${m.assetId}`);
+      const head = await fetchGeoJp2Head(`${SRC.memorix.download}/${m.assetId}`);
       const b = boundsFromGeoJp2(head, m.width, m.height);
       if (!validCanvas(b, m.centroid)) {
         rejected++;
         return;
       }
       // The map's true (possibly rotated) outline polygon, from the IIIF alpha channel.
-      const pix = detectMaskPolygon(await fetchReducedPng(m.assetId, 256), m.width, m.height);
+      const pix = detectMaskPolygon(await fetchReducedPng(imageOf(m.assetId), 256), m.width, m.height);
       const sx = (b.lrX - b.ulX) / m.width;
       const sy = (b.ulY - b.lrY) / m.height;
       const geo = pix.map(([px, py]) => [b.ulX + px * sx, b.ulY - py * sy]);
@@ -107,7 +129,7 @@ async function main() {
         return;
       }
       try {
-        const ann = buildAnnotation(m.assetId, m.width, m.height, pix, geo);
+        const ann = buildAnnotation(imageOf(m.assetId), m.width, m.height, pix, geo);
         await writeFile(`${OUT}annotations/${m.assetId}.json`, JSON.stringify(ann));
         annOk++;
       } catch (e) {
@@ -116,16 +138,7 @@ async function main() {
       features.push({
         type: "Feature",
         geometry: { type: "Polygon", coordinates: footprintPolygon(geo) },
-        properties: {
-          id: m.assetId,
-          recordId: m.recordId,
-          title: m.title,
-          dateStart: m.dateStart,
-          dateEnd: m.dateEnd,
-          sizeKm2: Math.round(km2 * 100) / 100,
-          annotationUrl: `annotations/${m.assetId}.json`,
-          sourceUrl: m.sourceUrl,
-        },
+        properties: { ...describe(m), sizeKm2: Math.round(km2 * 100) / 100 },
       });
     } catch (e) {
       fail++;

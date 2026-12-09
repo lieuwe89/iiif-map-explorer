@@ -5,11 +5,20 @@ import type { FootprintFeature } from "@ime/interchange";
 
 type Json = Record<string, any>;
 
-const lang = (nl: string) => ({ nl: [nl] });
 const none = (v: string) => ({ none: [v] });
 
-export function buildManifest(feature: FootprintFeature, annotation: Json, siteUrl: string): Json {
+export interface Provider {
+  name: string;
+  homepage: string;
+  /** Name of the collection the detail pages belong to ("Beeldbank Groningen"). */
+  collection: string;
+  /** BCP-47 language of titles and names ("nl"). */
+  language: string;
+}
+
+export function buildManifest(feature: FootprintFeature, annotation: Json, siteUrl: string, provider: Provider): Json {
   const p = feature.properties;
+  const lang = (v: string) => ({ [provider.language]: [v] });
   const base = siteUrl.replace(/\/$/, "");
   const id = `${base}/manifests/${p.id}.json`;
   const canvas = `${id}#canvas`;
@@ -41,19 +50,19 @@ export function buildManifest(feature: FootprintFeature, annotation: Json, siteU
     ...(p.dateStart != null ? { navDate: `${p.dateStart}-01-01T00:00:00Z` } : {}),
     requiredStatement: {
       label: { nl: ["Bron"], en: ["Source"] },
-      value: lang("Groninger Archieven, Beeldbank Groningen"),
+      value: lang(`${provider.name}, ${provider.collection}`),
     },
     provider: [
       {
-        id: "https://www.groningerarchieven.nl/",
+        id: provider.homepage,
         type: "Agent",
-        label: lang("Groninger Archieven"),
-        homepage: [
-          { id: "https://www.groningerarchieven.nl/", type: "Text", label: lang("Groninger Archieven"), format: "text/html" },
-        ],
+        label: lang(provider.name),
+        homepage: [{ id: provider.homepage, type: "Text", label: lang(provider.name), format: "text/html" }],
       },
     ],
-    homepage: [{ id: p.sourceUrl, type: "Text", label: lang("Beeldbank Groningen"), format: "text/html", language: ["nl"] }],
+    homepage: [
+      { id: p.sourceUrl, type: "Text", label: lang(provider.collection), format: "text/html", language: [provider.language] },
+    ],
     seeAlso: [
       {
         id: `${base}/${p.annotationUrl}`,

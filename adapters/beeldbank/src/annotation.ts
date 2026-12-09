@@ -23,7 +23,7 @@ export function sizeKm2(geoCorners: number[][]): number {
 }
 
 export function buildAnnotation(
-  assetId: string,
+  imageId: string,
   width: number,
   height: number,
   pixelCorners: number[][],
@@ -33,7 +33,7 @@ export function buildAnnotation(
     "@context": "https://schemas.allmaps.org/map/2/context.json",
     type: "GeoreferencedMap",
     resource: {
-      id: `https://images.memorix.nl/gra/iiif/${assetId}`,
+      id: imageId,
       type: "ImageService2",
       width,
       height,

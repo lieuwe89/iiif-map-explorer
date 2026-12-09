@@ -56,24 +56,27 @@ npm run dev   --workspace=@ime/explorer    # local dev server (Vite)
 npm run build --workspace=@ime/explorer    # static site → explorer/dist/
 ```
 
-The Explorer reads a Footprints Index, per-map annotations and per-map manifests from `explorer/public/`. Generate them with the Beeldbank adapter, which writes to `adapters/beeldbank/out/`:
+The Explorer reads a Footprints Index, per-map annotations, per-map manifests and a Source Config (`source.json`) from `explorer/public/`. Generate them with the Memorix adapter, which writes to `adapters/beeldbank/out/<source>/`:
 
 ```bash
 LIMIT=20000 CONC=4 npm run harvest   --workspace=@ime/adapter-beeldbank   # footprints.geojson + annotations/
-npm run manifests --workspace=@ime/adapter-beeldbank                      # manifests/ (from the two above, no network)
+npm run manifests --workspace=@ime/adapter-beeldbank                      # manifests/ + source.json (no network)
 npm test          --workspace=@ime/adapter-beeldbank
 ```
 
-Then copy `footprints.geojson`, `annotations/` and `manifests/` into `explorer/public/`. Manifests carry absolute URLs; set `SITE_URL` when generating them for another host (default `https://mapexplorer.lieuwejongsma.nl`).
+Then copy `footprints.geojson`, `source.json`, `annotations/` and `manifests/` into `explorer/public/` and build. The build reads `source.json` for the panel name, start view, year range, source-link label and the page's `<head>` (title, social card, analytics tag). Manifests carry absolute URLs from the Source's `site.url`; `SITE_URL` overrides it.
 
 VPS deploy steps are in [explorer/deploy/DEPLOY.md](explorer/deploy/DEPLOY.md).
 
 ## Adding a Source
 
-Write an adapter under `adapters/<source>/` that emits these static artifacts for the collection:
+**Another Vitec Memorix (Picturae) beeldbank** needs no code, only a config file: copy `adapters/beeldbank/sources/groningen.json` to `sources/<id>.json`, fill in the archive's API key, IIIF and download bases, the facet that marks georeferenced Records (or `null` to scan all Records), the date field, the detail-page URL, the provider and the Explorer settings, then run the commands above with `SOURCE=<id>`. One condition: the archive must already have georeferenced its maps in Memorix (Assets flagged `isgeotiff`, served as GeoJP2), north-up in WGS84. The harvester refuses projected or rotated georeferencing with a named error rather than guessing.
+
+**Any other collection:** write an adapter under `adapters/<source>/` that emits these static artifacts for the collection:
 1. a **Footprints Index** (every map's outline polygon + minimal metadata + annotation URL),
 2. one **Georeference Annotation** per map, and
-3. one **IIIF manifest** per map at `manifests/<id>.json` — the Explorer's "Copy IIIF manifest link" points there. `adapters/beeldbank/src/manifest.ts` builds one from the first two artifacts and can be reused.
+3. one **IIIF manifest** per map at `manifests/<id>.json` — the Explorer's "Copy IIIF manifest link" points there. `adapters/beeldbank/src/manifest.ts` builds one from the first two artifacts and can be reused, and
+4. a **Source Config** (`source.json`, type `SourceConfig` in `packages/interchange`).
 
 The Explorer is unchanged. See `adapters/beeldbank/` for the reference implementation and [adapters/beeldbank/CONTEXT.md](adapters/beeldbank/CONTEXT.md) for how it maps a Picturae/Memorix collection onto the interchange.
 

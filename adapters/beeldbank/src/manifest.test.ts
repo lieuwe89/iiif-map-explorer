@@ -14,6 +14,7 @@ const feature = {
     sizeKm2: 12.5,
     annotationUrl: "annotations/abc.json",
     sourceUrl: "https://www.beeldbankgroningen.nl/x",
+    image: "https://images.memorix.nl/gra/iiif/abc",
   },
 };
 const annotation = {
@@ -23,9 +24,10 @@ const annotation = {
   },
   body: { type: "FeatureCollection", features: [{ type: "Feature" }] },
 };
+const provider = { name: "Groninger Archieven", homepage: "https://www.groningerarchieven.nl/", collection: "Beeldbank Groningen", language: "nl" };
 
 test("manifest carries metadata, image and georeference", () => {
-  const m = buildManifest(feature, annotation, "https://example.org/");
+  const m = buildManifest(feature, annotation, "https://example.org/", provider);
   assert.equal(m.id, "https://example.org/manifests/abc.json");
   assert.equal(m["@context"].at(-1), "http://iiif.io/api/presentation/3/context.json");
   assert.deepEqual(m.label, { nl: ["Kaart van Groningen"] });
@@ -44,8 +46,18 @@ test("manifest carries metadata, image and georeference", () => {
 
 test("undated, untitled map gets no navDate and a placeholder label", () => {
   const f = { ...feature, properties: { ...feature.properties, title: "", dateStart: null, dateEnd: null } };
-  const m = buildManifest(f, annotation, "https://example.org");
+  const m = buildManifest(f, annotation, "https://example.org", provider);
   assert.equal(m.navDate, undefined);
   assert.deepEqual(m.label, { nl: ["(zonder titel)"] });
   assert.equal(m.metadata.some((x: any) => x.label.en[0] === "Date"), false);
+});
+
+test("provider and language come from the Source", () => {
+  const m = buildManifest(feature, annotation, "https://example.org", {
+    name: "Zeeuws Archief", homepage: "https://www.zeeuwsarchief.nl/", collection: "Beeldbank", language: "en",
+  });
+  assert.deepEqual(m.label, { en: ["Kaart van Groningen"] });
+  assert.equal(m.provider[0].id, "https://www.zeeuwsarchief.nl/");
+  assert.deepEqual(m.requiredStatement.value, { en: ["Zeeuws Archief, Beeldbank"] });
+  assert.deepEqual(m.homepage[0].language, ["en"]);
 });

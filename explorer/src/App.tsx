@@ -30,23 +30,30 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
   ],
 };
 
-const DEFAULT_FILTERS: Filters = { yearMin: 1400, yearMax: 2025, sizeMin: 0.01, sizeMax: 100000, hideUndated: false };
+const SOURCE = __SOURCE__;
+const [YEAR_MIN, YEAR_MAX] = SOURCE.years;
+const DEFAULT_FILTERS: Filters = { yearMin: YEAR_MIN, yearMax: YEAR_MAX, sizeMin: 0.01, sizeMax: 100000, hideUndated: false };
 const PAGE_SIZE = 25;
 const EMPTY = { type: "FeatureCollection", features: [] } as const;
 
-const YEAR_MIN = 1400;
-const YEAR_MAX = 2025;
 const BIN = 25; // years per histogram bar
-const CENTURIES = [1500, 1600, 1700, 1800, 1900, 2000];
+// Century shortcuts: every century that starts inside the range (after its first year).
+const CENTURIES = Array.from(
+  { length: Math.max(0, Math.floor(YEAR_MAX / 100) - Math.floor(YEAR_MIN / 100)) },
+  (_, i) => (Math.floor(YEAR_MIN / 100) + 1 + i) * 100,
+);
+const ordinal = (n: number) =>
+  n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
 const ACCENT = "#00a396"; // teal: outlines, dots and UI accent (keep in step with --accent in index.css)
 const INK = "#1a1a1a";
 
 const fmtSize = (v: number) => (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(v < 1 ? 2 : 1));
-// IIIF thumbnail — width-constrained so aspect is always preserved (no squish), alpha corners intact.
-const thumbOf = (id: string) => `https://images.memorix.nl/gra/iiif/${id}/full/300,/0/default.png`;
-
-// List thumbnail: the georeferenced image itself (one request per row, no Memorix lookup).
-const listThumbOf = (id: string) => `https://images.memorix.nl/gra/iiif/${id}/full/96,/0/default.png`;
+// IIIF thumbnails — width-constrained so aspect is always preserved (no squish). PNG keeps the
+// georeferenced image's transparent corners; the original scan has none, so JPEG.
+const thumbOf = (p: FootprintProperties) =>
+  p.originalImage ? `${p.originalImage}/full/400,/0/default.jpg` : `${p.image}/full/300,/0/default.png`;
+// List thumbnail: the georeferenced image itself (one small request per row).
+const listThumbOf = (p: FootprintProperties) => `${p.image}/full/96,/0/default.png`;
 const fmtYear = (p: FootprintProperties) => (p.dateStart == null ? "undated" : String(p.dateStart));
 
 const boundsOf = (f: FootprintFeature): [[number, number], [number, number]] => {
@@ -179,7 +186,7 @@ function MapRow({
         onFocus={() => onHover(p.id)}
         onBlur={() => onHover(null)}
       >
-        <img src={listThumbOf(p.id)} alt="" loading="lazy" />
+        <img src={listThumbOf(p)} alt="" loading="lazy" />
         <span className="txt">
           <span className="tt">{p.title || "(untitled)"}</span>
           <span className="mm">
@@ -191,8 +198,8 @@ function MapRow({
   );
 }
 
-// Location search via Photon (komoot — free, no key, OSM data). Type-ahead, biased to
-// Groningen; picking a result flies/fits the basemap there and drops a pin. The viewport-fit
+// Location search via Photon (komoot — free, no key, OSM data). Type-ahead, biased to the
+// Source's centre; picking a result flies/fits the basemap there and drops a pin. The viewport-fit
 // ranking then surfaces the Maps in view — search only moves the camera.
 function GeoSearch({ map }: { map: { current: maplibregl.Map | null } }) {
   const [q, setQ] = useState("");
@@ -210,7 +217,7 @@ function GeoSearch({ map }: { map: { current: maplibregl.Map | null } }) {
     }
     const ctrl = new AbortController();
     timer.current = window.setTimeout(() => {
-      fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en&lat=53.22&lon=6.57`, {
+      fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en&lat=${SOURCE.center[1]}&lon=${SOURCE.center[0]}`, {
         signal: ctrl.signal,
       })
         .then((r) => r.json())
@@ -407,7 +414,7 @@ export default function App() {
   }, [renderPage]);
 
   useEffect(() => {
-    const map = new maplibregl.Map({ container: "map", style: OSM_STYLE, center: [6.57, 53.22], zoom: 8 });
+    const map = new maplibregl.Map({ container: "map", style: OSM_STYLE, center: SOURCE.center, zoom: SOURCE.zoom });
     mapRef.current = map;
 
     map.on("load", async () => {
@@ -604,36 +611,12 @@ export default function App() {
     return () => clearTimeout(id);
   }, [filters, ready]);
 
-  // Sidebar thumbnail = the ORIGINAL (non-georeferenced) scan, fetched per selection — the geotiff
-  // asset we drape is warped (tilted in a nodata canvas), which looks squished as a thumbnail.
+  // Sidebar thumbnail = the ORIGINAL (non-georeferenced) scan when the Source has one — the image
+  // we drape is warped (tilted in a nodata canvas), which looks squished as a thumbnail.
   useEffect(() => {
-    setThumb(null);
-    if (!selected) {
-      setManifestUrl(null);
-      return;
-    }
+    setThumb(selected ? thumbOf(selected) : null);
     // Our own IIIF Presentation manifest for this Map: metadata + embedded georeference.
-    setManifestUrl(`${location.origin}/manifests/${selected.id}.json`);
-    let cancelled = false;
-    const K = "fd45b590-346a-11e5-a2cb-0800200c9a66";
-    fetch(`https://webservices.memorix.nl/mediabank/media/${selected.recordId}?apiKey=${K}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return;
-        const assets = (d?.media?.[0]?.asset ?? []) as Array<{ uuid: string; isgeotiff: boolean }>;
-        const orig = assets.find((a) => !a.isgeotiff) ?? assets[0];
-        if (orig) {
-          setThumb(`https://images.memorix.nl/gra/iiif/${orig.uuid}/full/400,/0/default.jpg`);
-        } else {
-          setThumb(thumbOf(selected.id));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setThumb(thumbOf(selected.id));
-      });
-    return () => {
-      cancelled = true;
-    };
+    setManifestUrl(selected ? `${location.origin}/manifests/${selected.id}.json` : null);
   }, [selected]);
 
   useEffect(() => {
@@ -745,7 +728,7 @@ export default function App() {
           <>
             {showFilters ? (
               <div className="sub">
-                <span>Groningen · {total.toLocaleString()} georeferenced maps</span>
+                <span>{SOURCE.name} · {total.toLocaleString()} georeferenced maps</span>
                 {selected && (
                   <button type="button" className="link" onClick={() => setFiltersOpen(false)}>
                     Hide filters
@@ -804,8 +787,7 @@ export default function App() {
                         aria-pressed={!allYears && filters.yearMin <= c && filters.yearMax >= centuryEnd(c)}
                         onClick={() => setFilters((f) => ({ ...f, yearMin: c, yearMax: centuryEnd(c) }))}
                       >
-                        {c / 100 + 1}
-                        {c === 2000 ? "st" : "th"}
+                        {ordinal(c / 100 + 1)}
                       </button>
                     ))}
                     <button
@@ -875,7 +857,7 @@ export default function App() {
                     Copy IIIF manifest link
                   </button>
                   <a className="link" href={selected.sourceUrl} target="_blank" rel="noreferrer">
-                    View on Beeldbank ↗
+                    {SOURCE.sourceLinkLabel} ↗
                   </a>
                 </div>
               </div>

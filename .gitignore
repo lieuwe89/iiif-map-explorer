@@ -17,3 +17,4 @@ DEVLOG.md
 explorer/public/footprints.geojson
 explorer/public/annotations/
 explorer/public/manifests/
+explorer/public/source.json
