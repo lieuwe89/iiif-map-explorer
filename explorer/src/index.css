@@ -522,3 +522,35 @@ label.check input:checked {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* Shown from the moment a map is picked until its first imagery is on screen */
+.loading {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid var(--ink);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.spin {
+  width: 10px;
+  height: 10px;
+  background: var(--pink);
+  animation: spin 1s steps(4) infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

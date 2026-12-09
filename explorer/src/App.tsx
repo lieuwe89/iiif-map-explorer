@@ -370,6 +370,7 @@ export default function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [moreTitle, setMoreTitle] = useState(false);
+  const [draping, setDraping] = useState(false); // selected, but no imagery on the map yet
 
   // Render the current page slice (+ the pinned selection) into the GeoJSON source.
   const renderPage = useCallback(() => {
@@ -451,6 +452,10 @@ export default function App() {
       const warped = new WarpedMapLayer();
       map.addLayer(warped as unknown as maplibregl.LayerSpecification);
       warpedRef.current = warped;
+      // Allmaps reports through the map: the first tile of a draped map means there's something to see.
+      const drapeShown = () => setDraping(false);
+      (map as unknown as { on: (t: string, f: () => void) => void }).on("firstmaptileloaded", drapeShown);
+      (map as unknown as { on: (t: string, f: () => void) => void }).on("allrequestedtilesloaded", drapeShown);
 
       // Browse outlines, above the drape so they stay visible while a map is shown.
       map.addLayer({
@@ -553,11 +558,16 @@ export default function App() {
       w.removeGeoreferenceAnnotationByUrl(drapedUrl.current).catch(() => {});
       drapedUrl.current = null;
     }
+    setDraping(!!selected);
+    let giveUp: number | undefined;
     if (selected) {
       drapedUrl.current = "/" + selected.annotationUrl;
-      w.addGeoreferenceAnnotationByUrl(drapedUrl.current).catch(() => {});
+      w.addGeoreferenceAnnotationByUrl(drapedUrl.current).catch(() => setDraping(false));
+      // Never leave the notice up forever if the image server stays silent.
+      giveUp = window.setTimeout(() => setDraping(false), 30000);
     }
     if (ready) renderPage();
+    return () => clearTimeout(giveUp);
   }, [selected, ready, renderPage]);
 
   // Keep ?map= in step with the draped map, so the address bar is always the shareable link.
@@ -838,7 +848,7 @@ export default function App() {
             {selected ? (
               <div className="sel">
                 <div className="sel-hdr">
-                  <span>On the map</span>
+                  <span>{draping ? "Loading…" : "On the map"}</span>
                   <button type="button" className="link" onClick={remove}>
                     ✕ Remove
                   </button>
@@ -914,6 +924,12 @@ export default function App() {
           </>
         )}
       </div>
+      {draping && (
+        <div className="loading" role="status">
+          <span className="spin" aria-hidden="true" />
+          Loading map…
+        </div>
+      )}
       {toast && <div className="toast">{toast}</div>}
       <MobileNotice />
     </>
