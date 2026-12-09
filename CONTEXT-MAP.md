@@ -31,3 +31,6 @@ The geographic polygon a Map covers — the Georeference Annotation's clipping m
 
 ### Footprints Index
 One lightweight bulk artifact listing every Map's Footprint plus minimal properties (id, title, date range, Map Size, Source link, Georeference Annotation URL). The Explorer loads it to draw outlines and run all filtering; the heavier Annotations are fetched lazily, per Map, only to Drape.
+
+### Manifest
+A IIIF Presentation 3 manifest per Map, at `manifests/<id>.json`: the Map's label and metadata, its Georeference Annotation embedded on the canvas (IIIF Georeference Extension), and its Footprint as `navPlace`. The Explorer never reads it — it only hands out the link ("Copy IIIF manifest link") so the Map can be opened in other IIIF viewers. Derived entirely from the Footprints Index and the Georeference Annotation; it adds no information of its own. The canvas is the georeferenced image, because that is the pixel space the GCPs are in.

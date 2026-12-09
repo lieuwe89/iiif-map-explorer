@@ -1,6 +1,6 @@
 # Beeldbank Adapter — Ubiquitous Language
 
-> Turns the Groninger Archieven Beeldbank (Picturae/Memorix) into the shared interchange: enumerate its georeferenced Maps and emit a Footprints Index plus one Georeference Annotation per Map. None of the terms below reach the Explorer — they stop at the interchange (see [../../CONTEXT-MAP.md](../../CONTEXT-MAP.md)).
+> Turns the Groninger Archieven Beeldbank (Picturae/Memorix) into the shared interchange: enumerate its georeferenced Maps and emit a Footprints Index plus one Georeference Annotation and one IIIF Manifest per Map. None of the terms below reach the Explorer — they stop at the interchange (see [../../CONTEXT-MAP.md](../../CONTEXT-MAP.md)).
 
 ## Glossary
 

@@ -22,3 +22,13 @@ We will use the **Georeference Annotation** as the interchange between every Sou
 The Explorer is source-agnostic by construction; adding a collection is an adapter, not a fork. Warping, tiling, and blending come from Allmaps for free, and we can ingest other collections' *existing* Allmaps annotations — and potentially contribute Beeldbank upstream. Everything stays static (annotations and index are files), preserving [ADR-0001](0001-zero-backend-static-architecture.md).
 
 Costs accepted: a dependency on the `@allmaps/*` libraries and their annotation schema; the Beeldbank Adapter must synthesize annotations (4 corner GCPs + a rectangular mask) from GeoJP2 bounds even though the maps are simple rectangles; and the Explorer carries the generality to render arbitrary warped maps, which is more than Beeldbank strictly needs. The two-context split (Explorer vs Source Adapter — see [CONTEXT-MAP.md](../../CONTEXT-MAP.md)) follows directly from adopting this contract.
+
+## Amendment — a per-Map IIIF manifest (2026-12-09)
+
+The Explorer's "copy IIIF manifest" action used to hand out the Image API `info.json` of a scan: image dimensions and tiles, no title, no date, no georeference. That is not a manifest, and it left the georeference — the thing this project adds — locked inside our own viewer.
+
+A Source Adapter now emits a third static artifact: one **IIIF Presentation 3 manifest** per Map at `manifests/<id>.json`, carrying the Map's metadata, the Georeference Annotation embedded on the canvas (targeting the Canvas, as the Georeference Extension asks of annotations inside a manifest) and the Footprint as `navPlace`. The standalone annotation (targeting the image service) stays the interchange for draping and is linked from the manifest as `seeAlso`.
+
+The decision above is unchanged: the Georeference Annotation is still the only thing the Explorer consumes to Drape. The manifest is derived from the two existing artifacts without network access, and the Explorer does not parse it; it relies only on the path convention `manifests/<id>.json`.
+
+Consequences: Maps open in other IIIF viewers (verified in Allmaps Viewer), which requires CORS on `/manifests` and `/annotations` — the first server-side setting this static site needs beyond serving files. Manifests carry absolute URLs, so they are generated per host (`SITE_URL`). The canvas paints the georeferenced image, not the original scan, since the GCPs live in its pixel space; adding the original scan would cost one Memorix lookup per Map and is left out. No `rights` statement is included until the Source's licence is known. An Adapter that skips manifests still works for browsing and draping; only the copy-manifest link would 404.
