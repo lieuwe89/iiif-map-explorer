@@ -418,7 +418,7 @@ export default function App() {
     mapRef.current = map;
 
     map.on("load", async () => {
-      const raw: FootprintsIndex = await fetch("/footprints.geojson").then((r) => r.json());
+      const raw: FootprintsIndex = await fetch(`/footprints.geojson?v=${__BUILD__}`).then((r) => r.json());
       allRef.current = raw.features;
       for (const ft of raw.features) propsById.current.set(ft.properties.id, ft.properties);
       setTotal(raw.features.length);

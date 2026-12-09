@@ -51,6 +51,6 @@ function sourceHead(): Plugin {
 
 export default defineConfig({
   plugins: [react(), sourceHead()],
-  define: { __SOURCE__: JSON.stringify(source) },
+  define: { __SOURCE__: JSON.stringify(source), __BUILD__: JSON.stringify(Date.now().toString(36)) },
   server: { port: 5173, strictPort: true },
 });
