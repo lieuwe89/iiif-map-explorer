@@ -8,8 +8,9 @@ For each Map:
   4. if a 2nd-order polynomial explains the matches clearly better (k-fold CV), re-select the
      inliers with that model and mark the annotation order 2 — the archive's warp is affine for
      ~90% of maps;
-  5. map warped px -> lon/lat with the corner GCPs we already harvested, pick a spread of GCPs,
-     map the mask back onto the original, and write a Georeference Annotation for the original.
+  5. fit the model on all inliers, sample GCPs from it on a grid inside the mask, map them to
+     lon/lat with the corner GCPs we already harvested, map the mask back with the inverse model,
+     and write a Georeference Annotation for the original.
 
 Modes:
   sample N [--check]   the N-map spike sample (seed 42), optional checkerboard images
@@ -29,12 +30,14 @@ import numpy as np
 
 ROOT = Path(os.environ.get("GM_ROOT", "/Users/lieuwejongsma/projects/GroningenMaps"))
 PUB = ROOT / "explorer/public"
-OUT = ROOT / "adapters/beeldbank/out/spike"
+OUT = Path(os.environ.get("GM_OUT", ROOT / "adapters/beeldbank/out/spike"))
 KEY = "fd45b590-346a-11e5-a2cb-0800200c9a66"
 IIIF = "https://images.memorix.nl/gra/iiif"
 W = 2400  # working width for both images
 MIN_INLIERS = 25
-N_GCPS = 24
+GRID = 5       # GCPs sampled from the fitted model on a GRID x GRID raster inside the mask
+COV_P2 = 0.05  # min share of the sheet the matches must cover to allow order 2
+COV_MIN = 0.02  # matches covering less of the sheet are a clump (stamp, repeated pattern): reject
 SETTLED = ("ok", "no match", "no original asset")
 
 
@@ -91,24 +94,10 @@ def cv_rmse(src, dst, order, k=5):
     return float(np.sqrt((e ** 2).mean()))
 
 
-def spread(points, n=N_GCPS):
-    """Pick up to n points spread over a grid (one per cell, nearest to cell centre)."""
-    g = int(math.ceil(math.sqrt(n)))
-    lo, hi = points.min(0), points.max(0)
-    cell = (hi - lo) / g + 1e-9
-    best = {}
-    for i, p in enumerate(points):
-        c = tuple(((p - lo) // cell).astype(int).clip(0, g - 1))
-        d = np.linalg.norm(p - (lo + (np.array(c) + 0.5) * cell))
-        if c not in best or d < best[c][0]:
-            best[c] = (d, i)
-    return [i for _, i in best.values()]
-
-
 _sift = None
 
 
-def match(orig, warp):
+def match(orig, warp, thresh=4.0):
     """-> (H 3x3 affine, inlier src, inlier dst, all src, all dst) or None."""
     global _sift
     _sift = _sift or cv2.SIFT_create(nfeatures=20000)
@@ -116,7 +105,7 @@ def match(orig, warp):
     k2, d2 = _sift.detectAndCompute(warp, None)
     if d1 is None or d2 is None or len(k1) < 10 or len(k2) < 10:
         return None
-    m = cv2.FlannBasedMatcher({"algorithm": 1, "trees": 5}, {"checks": 64}).knnMatch(d1, d2, k=2)
+    m = cv2.BFMatcher(cv2.NORM_L2).knnMatch(d1, d2, k=2)  # exact + deterministic (FLANN is randomized)
     good = [a for a, b in (x for x in m if len(x) == 2) if a.distance < 0.75 * b.distance]
     if len(good) < 12:
         return None
@@ -124,13 +113,57 @@ def match(orig, warp):
     dst = np.float32([k2[g.trainIdx].pt for g in good])
     # Affine, not a homography: with few matches a homography lets a near-singular false
     # "solution" through. Mirrored (det <= 0) means a false match too.
-    A, mask = cv2.estimateAffine2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=4.0, maxIters=5000)
+    cv2.setRNGSeed(0)
+    A, mask = cv2.estimateAffine2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=thresh, maxIters=5000)
     if A is None:
         return None
     inl = mask.ravel().astype(bool)
     if inl.sum() < MIN_INLIERS or np.linalg.det(A[:, :2]) <= 0:
         return None
     return np.vstack([A, [0, 0, 1]]), src[inl], dst[inl], src, dst
+
+
+def crop_fallback(mid, poly, origs, sw):
+    """Last resort for maps that fill only part of the warped canvas or are strongly bent: fetch
+    the warped image cropped to the mask at full working width, pre-warp the original onto the
+    mask's minimum-area rectangle (all 4 rotations; works for any mask shape), and match with a
+    looser RANSAC threshold so the order-2 re-selection can pick up the bends.
+    Returns the same shape as the main path, in warped *working* coordinates."""
+    P_ = np.float32(poly)
+    x0, y0 = P_.min(0).astype(int)
+    x1, y1 = P_.max(0).astype(int)
+    cw, ch = int(x1 - x0), int(y1 - y0)
+    if cw < 50 or ch < 50:
+        return None
+    buf = get(f"{IIIF}/{mid}/{x0},{y0},{cw},{ch}/{W},/0/default.jpg", binary=True)
+    warpc = cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_GRAYSCALE)
+    sc = warpc.shape[1] / cw  # warped full-res -> crop px
+    Q = (cv2.boxPoints(cv2.minAreaRect(P_)) - [x0, y0]) * sc
+    Q = np.float32(Q)
+    S = np.array([[sw / sc, 0, sw * x0], [0, sw / sc, sw * y0], [0, 0, 1]])  # crop px -> working px
+    to_work = lambda p: (p / sc + [x0, y0]).astype(np.float32) * sw
+    best = None
+    for c, o in origs.items():
+        h0, w0 = o.shape
+        P = np.float32([[0, 0], [w0, 0], [w0, h0], [0, h0]])
+        tries = [(None, o)] + [(T, cv2.warpAffine(o, T, (warpc.shape[1], warpc.shape[0])))
+                               for T in (cv2.getAffineTransform(P[:3], np.roll(Q, -k, 0)[:3]) for k in range(4))]
+        for T, oi in tries:
+            r = match(oi, warpc, thresh=12.0)
+            if r and (best is None or len(r[1]) > len(best[1][1])):
+                if T is None:
+                    back, T3 = (lambda p: p), np.eye(3)
+                else:
+                    Ti = cv2.invertAffineTransform(T)
+                    back, T3 = (lambda p, Ti=Ti: cv2.transform(p[None], Ti)[0]), np.vstack([T, [0, 0, 1]])
+                best = (c, (S @ r[0] @ T3, back(r[1]), to_work(r[2]), back(r[3]), to_work(r[4])))
+    return best
+
+
+def coverage(H, s, poly, sw):
+    """Share of the sheet (mask mapped onto the original) spanned by the inliers' convex hull."""
+    m = cv2.perspectiveTransform(np.float32(poly).reshape(-1, 1, 2) * sw, np.linalg.inv(H)).reshape(-1, 2)
+    return cv2.contourArea(cv2.convexHull(np.float32(s))) / max(cv2.contourArea(m), 1.0)
 
 
 def mask_poly(ann):
@@ -153,12 +186,12 @@ def process(props, check=False):
         warp = image(mid)
         sw = W / ww  # warped full-res -> working scale
         origs = {c: image(c) for c in cands}
+        poly = mask_poly(ann)
         best = None
         for c, o in origs.items():
             r = match(o, warp)
-            if r and (best is None or len(r[1]) > len(best[1][1])):
+            if r and coverage(r[0], r[1], poly, sw) >= COV_MIN and (best is None or len(r[1]) > len(best[1][1])):
                 best = (c, r)
-        poly = mask_poly(ann)
         if not best and len(poly) == 4:
             # Strongly sheared warp: pre-warp with a rough affine sending the sheet corners onto
             # the warped mask corners (all 4 rotations), match again, and compose.
@@ -169,11 +202,19 @@ def process(props, check=False):
                 for k in range(4):
                     T = cv2.getAffineTransform(P[:3], np.roll(Q, -k, 0)[:3])
                     r = match(cv2.warpAffine(o, T, (warp.shape[1], warp.shape[0])), warp)
-                    if r and (best is None or len(r[1]) > len(best[1][1])):
-                        Ti = cv2.invertAffineTransform(T)
-                        back = lambda p: cv2.transform(p[None], Ti)[0]
-                        best = (c, (r[0] @ np.vstack([T, [0, 0, 1]]), back(r[1]), r[2], back(r[3]), r[4]))
+                    if not r:
+                        continue
+                    Ti = cv2.invertAffineTransform(T)
+                    back = lambda p: cv2.transform(p[None], Ti)[0]
+                    cand = (r[0] @ np.vstack([T, [0, 0, 1]]), back(r[1]), r[2], back(r[3]), r[4])
+                    if coverage(cand[0], cand[1], poly, sw) >= COV_MIN and (best is None or len(cand[1]) > len(best[1][1])):
+                        best = (c, cand)
             row["prewarp"] = best is not None
+        if not best:
+            best = crop_fallback(mid, poly, origs, sw)
+            if best and coverage(best[1][0], best[1][1], poly, sw) < COV_MIN:
+                best = None
+            row["crop"] = best is not None
         if not best:
             row["status"] = "no match"
             return row
@@ -197,6 +238,14 @@ def process(props, check=False):
             row["cv_px"] = {"aff": round(r1, 2), "p2": round(r2, 2)}
             if r2 < 0.75 * r1 and len(s2) >= len(s):
                 order, s, d = 2, s2, d2
+
+        # How much of the sheet do the matches cover? A p2 fitted on a small cluster explodes
+        # outside it, so it needs real coverage; affine extrapolates sanely.
+        cov = coverage(H, s, poly, sw)
+        row["coverage"] = round(float(cov), 3)
+        if order == 2 and cov < COV_P2:
+            order, s, d = 1, best[1][1], best[1][2]
+            row["p2_dropped"] = True
         row["order"] = order
         row["inliers"] = int(len(s))
 
@@ -208,13 +257,24 @@ def process(props, check=False):
         lin = Ag[:2] * np.array([111320 * math.cos(math.radians(geo[0, 1])), 110570])
         row["m_per_px"] = round(math.sqrt(abs(np.linalg.det(lin))) / sw, 2)
 
-        gc = []
-        for i in spread(s):
-            o_full = s[i] / so
-            lonlat = np.r_[d[i] / sw, 1.0] @ Ag
-            gc.append(([int(round(o_full[0])), int(round(o_full[1]))], [float(lonlat[0]), float(lonlat[1])]))
-        mo = cv2.perspectiveTransform(np.float32(poly).reshape(-1, 1, 2) * sw, np.linalg.inv(H)).reshape(-1, 2) / so
-        mo = np.clip(mo, 0, [ow - 1, oh - 1]).round().astype(int).tolist()
+        # Fit the model on ALL inliers (orig working px -> warped working px) and its inverse, then
+        # sample the GCPs from it on a grid inside the mask. Taking GCPs straight from the matches
+        # left clustered maps with 4-6 GCPs: too few for order 2 and poor extrapolation for affine.
+        fwd = poly_fit(s, d, order)
+        inv = poly_fit(d, s, order)
+        mo_w = poly_terms(np.float64(poly) * sw, order) @ inv  # mask on the original, working px
+        lo, hi = mo_w.min(0), mo_w.max(0)
+        g = np.stack(np.meshgrid(np.linspace(0.04, 0.96, GRID), np.linspace(0.04, 0.96, GRID)), -1).reshape(-1, 2)
+        pts = lo + g * (hi - lo)
+        cnt = mo_w.astype(np.float32).reshape(-1, 1, 2)
+        inside = np.array([cv2.pointPolygonTest(cnt, (float(x), float(y)), False) >= 0 for x, y in pts])
+        if inside.sum() >= 9:
+            pts = pts[inside]
+        lonlat = np.c_[poly_terms(pts, order) @ fwd / sw, np.ones(len(pts))] @ Ag
+        gc = [([int(round(x / so)), int(round(y / so))], [float(a), float(b)])
+              for (x, y), (a, b) in zip(pts, lonlat)]
+        row["gcps"] = len(gc)
+        mo = np.clip(mo_w / so, 0, [ow - 1, oh - 1]).round().astype(int).tolist()
         out_ann = {
             "type": "Annotation",
             "@context": ["http://iiif.io/api/extension/georef/1/context.json",
