@@ -542,7 +542,7 @@ label.check input:checked {
   width: 10px;
   height: 10px;
   background: var(--pink);
-  animation: spin 1s steps(4) infinite;
+  animation: spin 1.2s linear infinite;
 }
 @keyframes spin {
   to {
