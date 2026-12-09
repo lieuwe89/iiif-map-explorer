@@ -430,9 +430,9 @@ export default function App() {
         type: "circle",
         source: "centroids",
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 1.6, 11, 3.2],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 1, 11, 3],
           "circle-color": "#ff2e88",
-          "circle-opacity": 0.5,
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0.12, 10, 0.25, 12, 0.45],
         },
       });
 
@@ -634,10 +634,15 @@ export default function App() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    const vis = hideOutlines && selected ? "none" : "visible";
-    for (const id of ["fp-line", "fp-selected", "fp-dots"]) {
-      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+    const hidden = hideOutlines && !!selected;
+    for (const id of ["fp-selected", "fp-dots"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", hidden ? "none" : "visible");
     }
+    // Browse outlines: full strength while picking; pushed back once a map is draped so the chosen
+    // frame stands out; when hidden, only the outline under the cursor shows.
+    const rest = hidden ? 0 : selected ? 0.3 : 0.85;
+    if (map.getLayer("fp-line"))
+      map.setPaintProperty("fp-line", "line-opacity", ["case", ["boolean", ["feature-state", "hover"], false], 1, rest]);
   }, [hideOutlines, selected, ready]);
 
   const pageCount = Math.max(1, Math.ceil(inView / PAGE_SIZE));
@@ -682,11 +687,14 @@ export default function App() {
       {/* Only acts while a map is draped: without one you need the outlines to pick. */}
       <button
         type="button"
-        className="btn wide"
+        className="btn toggle"
         aria-pressed={hideOutlines}
         disabled={!selected}
         onClick={() => setHideOutlines((v) => !v)}
       >
+        <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
+          <rect x="1" y="1" width="14" height="10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={hideOutlines ? "none" : "2 2"} />
+        </svg>
         {hideOutlines ? "Show outlines" : "Hide outlines"}
       </button>
     </>
@@ -879,7 +887,7 @@ export default function App() {
                   {from}–{to} of {inView.toLocaleString()}
                 </span>
               </div>
-              {!selected && <div className="mm">Click an outline or a row to drape that map.</div>}
+              {!selected && <div className="hint">Click an outline or a row to drape that map.</div>}
               <ul className="maplist">
                 {pageItems.map((p) => (
                   <MapRow key={p.id} p={p} on={selected?.id === p.id} onPick={() => pick(p)} onHover={setHoverId} />
