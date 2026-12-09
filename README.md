@@ -9,11 +9,15 @@ A generic, **zero-backend** web app for browsing large collections of georeferen
 ## What it does
 
 - Shows map **outlines** (Footprints) at their true, rotated angle — recovered from each scan's transparent (nodata) border, not axis-aligned boxes.
-- Keeps the view legible: only the outlines that best **fit the current viewport** are drawn (ranked, 25 at a time, with a **prev/next pager**) — so dense areas never become chaos. **Locator dots** mark every filtered map so you can see where they are and zoom in.
-- **Click an outline → drapes that map** as live, warped IIIF imagery, with an **opacity slider**. Click a crowded spot and a **chooser** lists every map stacked there (hover a row to highlight it, click to drape).
-- Filters by **date** and **map size** with dual-handle range sliders (the handles bump rather than cross), and can hide maps with no known date.
-- A metadata panel: title, date, size, the **original (non-warped) scan** as a thumbnail, a link back to the source, and one-click copy of the map's **IIIF image manifest** (the Image API `info.json`).
+- Keeps the view legible: only the outlines that best **fit the current viewport** are drawn (ranked, 25 at a time, with a **prev/next pager**) — so dense areas never become chaos. Faint **locator dots** mark every filtered map so you can see where they are and zoom in.
+- **Click an outline → drapes that map** as live, warped IIIF imagery, with an **opacity slider** and a loading notice until the first tiles arrive. Hover and click agree: the smallest map under the cursor is outlined on hover, and that one drapes on click. Click a crowded spot and a **chooser** lists every map stacked there, with thumbnails (hover a row to highlight its outline, click to drape).
+- While a map is draped the other outlines step back so the chosen frame stands out; **Hide outlines** clears them altogether, leaving only the outline under the cursor.
+- A **Maps in view** list mirrors the outlines on screen: thumbnail, title, year and size per map.
+- Filters by **date** and **map size** with dual-handle range sliders (the handles bump rather than cross). The date filter has a **histogram** of the collection and **century shortcuts**, and can hide maps with no known date. Filters fold to one line while a map is draped.
+- A card for the draped map: title, date, size, the **original (non-warped) scan** as a thumbnail, a link back to the source, and two copy actions — a **shareable link** (`?map=<id>` reopens the Explorer with that map draped and framed) and the map's **IIIF manifest**.
+- Every map has a **IIIF Presentation 3 manifest** at `/manifests/<id>.json`: label and metadata, `navDate`, the georeference embedded as an annotation on the canvas (IIIF Georeference Extension), and the footprint as `navPlace`. Manifests and annotations are served with CORS, so they open in other viewers — checked in Allmaps Viewer.
 - A **location search** (Photon / OpenStreetMap, no key) flies the basemap to any place you type — jump to an area and the relevant outlines appear.
+- One visual language: a single teal accent on a greyscale basemap, right angles throughout (the map frames are rectangles; so is the UI). The panel collapses to its title bar.
 
 ## Architecture
 
@@ -22,7 +26,7 @@ Two bounded contexts, one contract between them — see **[CONTEXT-MAP.md](CONTE
 - **Explorer** (`explorer/`) — the generic React frontend. Consumes only the interchange.
 - **Source Adapter** (`adapters/<source>/`) — turns one collection into the interchange. First: `adapters/beeldbank/`.
 
-The interchange is the **Georeference Annotation** (W3C / Allmaps): each map is one annotation (IIIF resource + GCPs + clipping mask). An Adapter produces a lightweight **Footprints Index** (bulk, for outlines/filtering) plus per-map annotations (lazy, for draping). Everything is static files.
+The interchange is the **Georeference Annotation** (W3C / Allmaps): each map is one annotation (IIIF resource + GCPs + clipping mask). An Adapter produces a lightweight **Footprints Index** (bulk, for outlines/filtering) plus per-map annotations (lazy, for draping), and from those two a **IIIF manifest** per map (for sharing with other viewers). Everything is static files.
 
 Key decisions are recorded as ADRs in [docs/adr/](docs/adr/):
 - [0001](docs/adr/0001-zero-backend-static-architecture.md) — zero-backend, static frontend + offline harvester
@@ -38,9 +42,9 @@ Key decisions are recorded as ADRs in [docs/adr/](docs/adr/):
 | Map engine | MapLibre GL JS |
 | Draping | `@allmaps/maplibre` (`WarpedMapLayer`) |
 | Footprints | in-memory GeoJSON, viewport-fit ranked + paged (≤25 drawn at once) |
-| Basemap | OpenStreetMap raster tiles |
+| Basemap | OpenStreetMap raster tiles, desaturated and faded client-side (MapLibre raster paint) |
 | Harvester | Node + TypeScript (shares the interchange types with the Explorer) |
-| Hosting | Caddy static `file_server` on a VPS, auto-TLS (Let's Encrypt); `rsync` deploy |
+| Hosting | Caddy static `file_server` on a VPS, auto-TLS (Let's Encrypt), CORS on `/manifests` and `/annotations`; atomic `rsync` releases |
 
 The Explorer's core (Viewport Fit, filtering, Allmaps wiring) lives in framework-agnostic TypeScript modules; React is only the UI shell.
 
@@ -52,19 +56,24 @@ npm run dev   --workspace=@ime/explorer    # local dev server (Vite)
 npm run build --workspace=@ime/explorer    # static site → explorer/dist/
 ```
 
-The Explorer reads a Footprints Index + per-map annotations from `explorer/public/`. Generate them with the Beeldbank adapter (it writes to `adapters/beeldbank/out/`; copy `footprints.geojson` + `annotations/` + `manifests/` into `explorer/public/`). `npm run manifests -w @ime/adapter-beeldbank` writes a IIIF Presentation 3 manifest per map (metadata, embedded georeference, footprint as navPlace) from those two artifacts, no network needed:
+The Explorer reads a Footprints Index, per-map annotations and per-map manifests from `explorer/public/`. Generate them with the Beeldbank adapter, which writes to `adapters/beeldbank/out/`:
 
 ```bash
-LIMIT=20000 CONC=4 npm run harvest --workspace=@ime/adapter-beeldbank
+LIMIT=20000 CONC=4 npm run harvest   --workspace=@ime/adapter-beeldbank   # footprints.geojson + annotations/
+npm run manifests --workspace=@ime/adapter-beeldbank                      # manifests/ (from the two above, no network)
+npm test          --workspace=@ime/adapter-beeldbank
 ```
+
+Then copy `footprints.geojson`, `annotations/` and `manifests/` into `explorer/public/`. Manifests carry absolute URLs; set `SITE_URL` when generating them for another host (default `https://mapexplorer.lieuwejongsma.nl`).
 
 VPS deploy steps are in [explorer/deploy/DEPLOY.md](explorer/deploy/DEPLOY.md).
 
 ## Adding a Source
 
-Write an adapter under `adapters/<source>/` that emits two static artifacts for the collection:
-1. a **Footprints Index** (every map's outline polygon + minimal metadata + annotation URL), and
-2. one **Georeference Annotation** per map.
+Write an adapter under `adapters/<source>/` that emits these static artifacts for the collection:
+1. a **Footprints Index** (every map's outline polygon + minimal metadata + annotation URL),
+2. one **Georeference Annotation** per map, and
+3. one **IIIF manifest** per map at `manifests/<id>.json` — the Explorer's "Copy IIIF manifest link" points there. `adapters/beeldbank/src/manifest.ts` builds one from the first two artifacts and can be reused.
 
 The Explorer is unchanged. See `adapters/beeldbank/` for the reference implementation and [adapters/beeldbank/CONTEXT.md](adapters/beeldbank/CONTEXT.md) for how it maps a Picturae/Memorix collection onto the interchange.
 
