@@ -329,3 +329,18 @@ label.check input {
 .sel a {
   color: #1366d6;
 }
+.toggle {
+  display: block;
+  width: 100%;
+  border: 1px solid #ddd;
+  background: #fff;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.toggle[aria-pressed="true"] {
+  border-color: #ff2e88;
+  background: #fff5f9;
+}

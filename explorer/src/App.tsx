@@ -599,12 +599,10 @@ export default function App() {
             onChange={(e) => setOpacity(+e.target.value)} />
         </div>
 
-        <div className="row">
-          <label className="check">
-            <input type="checkbox" checked={hideOutlines} onChange={(e) => setHideOutlines(e.target.checked)} />
-            Hide outlines while draped
-          </label>
-        </div>
+        {/* Only acts while a map is draped: without one you need the outlines to pick. */}
+        <button type="button" className="toggle" aria-pressed={hideOutlines} onClick={() => setHideOutlines((v) => !v)}>
+          {hideOutlines ? "Show outlines" : "Hide outlines"}
+        </button>
 
         <div className="row">
           <label>
