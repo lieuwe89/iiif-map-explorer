@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { WarpedMapLayer } from "@allmaps/maplibre";
 import type { FootprintFeature, FootprintsIndex, FootprintProperties } from "@ime/interchange";
 import { applyFilters, featureCenter, rankFeatures, type BBox, type Filters } from "./core/viewportFit";
+import { isNarrow, nearestSheet, type SheetState } from "./core/sheet";
 
 const OSM_STYLE: maplibregl.StyleSpecification = {
   version: 8,
@@ -316,35 +317,49 @@ function GeoSearch({ map }: { map: { current: maplibregl.Map | null } }) {
   );
 }
 
-// One-time (per visit) heads-up on small screens — the app is desktop-first.
-function MobileNotice() {
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    let dismissed = false;
-    try {
-      dismissed = sessionStorage.getItem("ime-mobile-notice") === "dismissed";
-    } catch {
-      /* sessionStorage may be unavailable */
-    }
-    if (!dismissed && window.innerWidth < 640) setShow(true);
-  }, []);
-  if (!show) return null;
-  const dismiss = () => {
-    try {
-      sessionStorage.setItem("ime-mobile-notice", "dismissed");
-    } catch {
-      /* ignore */
-    }
-    setShow(false);
+// Grip on top of the bottom sheet (narrow screens only; hidden by CSS otherwise). Dragging snaps
+// to the nearest height; a tap toggles half ↔ low (from full: back to half). While dragging only
+// the panel gets an inline height, so the map resizes once, on release.
+function Grip({ panel, state, set }: { panel: { current: HTMLDivElement | null }; state: SheetState; set: (s: SheetState) => void }) {
+  const start = useRef<{ y: number; h: number } | null>(null);
+  const dragged = useRef(false);
+  const release = () => {
+    const el = panel.current;
+    if (!start.current || !el) return;
+    const h = el.offsetHeight;
+    start.current = null;
+    el.classList.remove("dragging");
+    el.style.height = "";
+    if (dragged.current) set(nearestSheet(h, window.innerHeight));
   };
   return (
-    <div className="mobile-notice" role="dialog" aria-modal="true" onClick={dismiss}>
-      <div className="mobile-notice-card" onClick={(e) => e.stopPropagation()}>
-        <h2>Best on a larger screen</h2>
-        <p>This map explorer works best on a larger screen — it’s usable on a phone, but a desktop or tablet gives you the full experience.</p>
-        <button onClick={dismiss}>Continue anyway</button>
-      </div>
-    </div>
+    <button
+      type="button"
+      className="grip"
+      aria-label="Make the panel bigger or smaller"
+      onPointerDown={(e) => {
+        if (!panel.current) return;
+        start.current = { y: e.clientY, h: panel.current.offsetHeight };
+        dragged.current = false;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const el = panel.current;
+        if (!start.current || !el) return;
+        if (Math.abs(e.clientY - start.current.y) > 6) dragged.current = true;
+        if (dragged.current) {
+          el.classList.add("dragging");
+          el.style.height = `${start.current.h + start.current.y - e.clientY}px`;
+        }
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onClick={() => {
+        // The click that follows a drag doesn't count.
+        if (dragged.current) dragged.current = false;
+        else set(state === "half" ? "low" : "half");
+      }}
+    />
   );
 }
 
@@ -359,6 +374,7 @@ export default function App() {
   const pageRef = useRef(0);
   const selectedRef = useRef<FootprintProperties | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   const [ready, setReady] = useState(false);
   const [total, setTotal] = useState(0);
@@ -379,6 +395,12 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [moreTitle, setMoreTitle] = useState(false);
   const [draping, setDraping] = useState(false); // selected, but no imagery on the map yet
+  // Narrow screens: the panel is a bottom sheet. Quiet opening: map first, sheet low.
+  const [sheet, setSheet] = useState<SheetState>("low");
+  useEffect(() => {
+    document.body.dataset.sheet = sheet;
+  }, [sheet]);
+  const sheetUp = useCallback(() => setSheet((s) => (s === "low" ? "half" : s)), []);
 
   // Render the current page slice (+ the pinned selection) into the GeoJSON source.
   const renderPage = useCallback(() => {
@@ -538,6 +560,7 @@ export default function App() {
         cands.sort((a, b) => a.sizeKm2 - b.sizeKm2);
         setCandidates(cands);
         setSelected(cands.find((c) => c.id === hoveredMap) ?? cands[0] ?? null);
+        sheetUp();
       });
 
       // Shared link: ?map=<id> drapes that map and frames it.
@@ -545,7 +568,10 @@ export default function App() {
       const wanted = want ? raw.features.find((f) => f.properties.id === want) : undefined;
       if (wanted) {
         setSelected(wanted.properties);
-        map.fitBounds(boundsOf(wanted), { padding: { top: 60, bottom: 60, left: 360, right: 60 }, duration: 0 });
+        // Narrow: the half sheet sits under the map, so no side padding for the panel.
+        const padding = isNarrow() ? 24 : { top: 60, bottom: 60, left: 360, right: 60 };
+        map.fitBounds(boundsOf(wanted), { padding, duration: 0 });
+        sheetUp();
       }
 
       setReady(true);
@@ -554,7 +580,7 @@ export default function App() {
     });
 
     return () => map.remove();
-  }, [recompute]);
+  }, [recompute, sheetUp]);
 
   // Drape ONLY the selected Map (replace any previous), pin it into the rendered set + highlight.
   useEffect(() => {
@@ -711,7 +737,8 @@ export default function App() {
     <>
       <div id="map" />
       <GeoSearch map={mapRef} />
-      <div className={collapsed ? "panel collapsed" : "panel"}>
+      <div ref={panelRef} className={collapsed ? "panel collapsed" : "panel"}>
+        <Grip panel={panelRef} state={sheet} set={setSheet} />
         <div className="hdr">
           <h1>
             <img className="logo" src="/logo-inline.svg" alt="IIIF Map Explorer" />
@@ -916,7 +943,6 @@ export default function App() {
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
-      <MobileNotice />
     </>
   );
 }

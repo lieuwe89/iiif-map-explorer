@@ -485,42 +485,6 @@ label.check input:checked {
   background: var(--accent-wash);
 }
 
-.mobile-notice {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.5);
-}
-.mobile-notice-card {
-  max-width: 320px;
-  padding: 22px 20px;
-  text-align: center;
-  background: #fff;
-  border: 1px solid var(--ink);
-}
-.mobile-notice-card h2 {
-  margin: 0 0 8px;
-  font-size: 17px;
-}
-.mobile-notice-card p {
-  margin: 0 0 16px;
-  font-size: 14px;
-  line-height: 1.5;
-  color: #444;
-}
-.mobile-notice-card button {
-  border: 0;
-  padding: 9px 18px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 14px;
-  cursor: pointer;
-}
-
 /* MapLibre chrome, squared to match */
 .maplibregl-ctrl-attrib,
 .maplibregl-ctrl-group {
@@ -560,5 +524,106 @@ label.check input:checked {
 @media (prefers-reduced-motion: reduce) {
   .spin {
     animation: none;
+  }
+}
+
+/* The grip only exists on narrow screens (see below). */
+.grip {
+  display: none;
+}
+
+/* Narrow (≤ 760 px, as in Atlas Westerwolde): the panel becomes a bottom sheet with a grip, the map
+   above it. Three heights via body[data-sheet] (src/core/sheet.ts, keep in step): low = header
+   only, half, full. At full the map stays at the half height and the sheet slides over it,
+   otherwise 56 px of map would be left. */
+@media (max-width: 760px) {
+  body {
+    --sheet: 124px;
+  }
+  body[data-sheet="half"] {
+    --sheet: 55vh;
+  }
+  body[data-sheet="full"] {
+    --sheet: calc(100vh - 56px);
+    --sheet: calc(100dvh - 56px);
+  }
+  #map {
+    bottom: min(var(--sheet), 55vh);
+  }
+  .panel,
+  .panel.collapsed {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: var(--sheet);
+    max-height: none;
+    padding: 0 16px 16px;
+    border: 0;
+    border-top: 1px solid var(--ink);
+    font-size: 14px;
+    overscroll-behavior: contain;
+    transition: height 0.22s ease;
+  }
+  .panel.dragging {
+    transition: none;
+  }
+  .grip {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    width: calc(100% + 32px);
+    height: 26px;
+    margin: 0 -16px 4px;
+    border: 0;
+    background: #fff;
+    cursor: grab;
+    touch-action: none;
+  }
+  .grip::before {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 0 auto;
+    background: var(--line);
+  }
+  .hdr .btn.icon {
+    display: none; /* the grip does the collapsing here */
+  }
+  /* Bigger touch targets */
+  .maplist button {
+    padding: 8px 6px;
+  }
+  .link {
+    font-size: 13px;
+  }
+  .chip {
+    padding: 6px 0;
+  }
+  .btn {
+    padding: 7px 12px;
+  }
+  .geosearch {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+  .geosearch input {
+    font-size: 16px; /* below 16 px iOS zooms in on focus */
+  }
+  .loading {
+    top: 60px;
+  }
+  .toast {
+    bottom: calc(min(var(--sheet), 55vh) + 12px);
+    max-width: calc(100% - 48px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .panel {
+      transition: none;
+    }
   }
 }
