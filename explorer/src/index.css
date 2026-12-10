@@ -582,13 +582,27 @@ label.check input:checked {
     cursor: grab;
     touch-action: none;
   }
-  .grip::before {
-    content: "";
-    display: block;
-    width: 40px;
-    height: 4px;
-    margin: 0 auto;
-    background: var(--line);
+  .grip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+  }
+  .grip svg {
+    transition: transform 0.22s ease;
+  }
+  body[data-sheet="half"] .grip svg,
+  body[data-sheet="full"] .grip svg {
+    transform: rotate(180deg);
+  }
+  /* Low: a small nudge upward on arrival, so the sheet reads as something to pull up. */
+  body[data-sheet="low"] .grip svg {
+    animation: nudge 1.2s ease-in-out 0.8s 3;
+  }
+  @keyframes nudge {
+    50% {
+      transform: translateY(-4px);
+    }
   }
   .hdr .btn.icon {
     display: none; /* the grip does the collapsing here */
@@ -622,8 +636,10 @@ label.check input:checked {
     max-width: calc(100% - 48px);
   }
   @media (prefers-reduced-motion: reduce) {
-    .panel {
+    .panel,
+    .grip svg {
       transition: none;
+      animation: none !important;
     }
   }
 }

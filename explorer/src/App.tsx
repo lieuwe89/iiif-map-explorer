@@ -336,7 +336,7 @@ function Grip({ panel, state, set }: { panel: { current: HTMLDivElement | null }
     <button
       type="button"
       className="grip"
-      aria-label="Make the panel bigger or smaller"
+      aria-label={state === "low" ? "Show more of the panel" : "Show less of the panel"}
       onPointerDown={(e) => {
         if (!panel.current) return;
         start.current = { y: e.clientY, h: panel.current.offsetHeight };
@@ -359,7 +359,12 @@ function Grip({ panel, state, set }: { panel: { current: HTMLDivElement | null }
         if (dragged.current) dragged.current = false;
         else set(state === "half" ? "low" : "half");
       }}
-    />
+    >
+      {/* Points where a tap takes the sheet: up from low, down from half and full. */}
+      <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true">
+        <path d="M3 9 L14 3 L25 9" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square" />
+      </svg>
+    </button>
   );
 }
 
