@@ -103,6 +103,13 @@ npm run check     --workspace=@ime/adapter-beeldbank            # every annotati
 
 Look at `out/<id>/footprints.geojson`. If maps are missing or rejected, the harvester prints why (first failures are logged). Then run the full harvest (`LIMIT=20000 CONC=4`; it is resumable, so just re-run it if it is interrupted). Set `SITE_URL` if the public address differs from `site.url`.
 
+The harvested annotations sit on the warped GeoTIFF. Optionally, put them on the original scan instead: `adapters/beeldbank/spike/gcp_match.py all` matches each original against its warp and writes annotations with fresh GCPs (hours; run it on a server). Check them with `spike/footcheck.py`, then swap them in before building manifests; a map without a match keeps its annotation on the warp:
+
+```bash
+RECOVERED=<gcp_match output>/annotations npm run recovered --workspace=@ime/adapter-beeldbank
+npm run manifests --workspace=@ime/adapter-beeldbank
+```
+
 **4. Build the site.** Copy `footprints.geojson`, `source.json`, `annotations/` and `manifests/` from `out/<id>/` into `explorer/public/`, put your own `og-image.jpg` (1200×630) and `favicon.svg` there, and run `npm run build --workspace=@ime/explorer`. `explorer/dist/` is a static site you can host anywhere; the Caddy and rsync setup in [explorer/deploy/DEPLOY.md](explorer/deploy/DEPLOY.md) is one example. Serve `/manifests` and `/annotations` with CORS if you want other IIIF viewers to open them.
 
 Be considerate of the archive's servers: the harvester already limits concurrency and retries politely, but ask the archive before a full run, and keep to their terms of use for the images.

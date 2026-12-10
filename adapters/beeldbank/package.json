@@ -6,9 +6,10 @@
   "scripts": {
     "harvest": "tsx src/harvest.ts",
     "manifests": "tsx src/manifests.ts",
-    "test": "tsx --test src/*.test.ts",
     "check": "tsx src/check.ts",
-    "spotcheck": "tsx src/spotcheck.ts"
+    "spotcheck": "tsx src/spotcheck.ts",
+    "recovered": "tsx src/recovered.ts",
+    "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {
     "@allmaps/annotation": "latest",
