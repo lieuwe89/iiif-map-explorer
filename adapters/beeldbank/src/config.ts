@@ -16,8 +16,8 @@ export interface MemorixSource {
     download: string;
     /** Server-side filter for georeferenced Records (`field:value`), or null to scan every Record. */
     georefFilter: string | null;
-    /** Metadata field holding the date. */
-    dateField: string;
+    /** Metadata field(s) holding the date; with a list, the first one that holds a year wins. */
+    dateField: string | string[];
     /** Detail page template; {recordId} and {assetId} are filled in. */
     detailUrl: string;
   };

@@ -6,7 +6,7 @@
     "iiif": "https://images.memorix.nl/gra/iiif",
     "download": "https://images.memorix.nl/gra/download/mediabank",
     "georefFilter": "search_t_gegeorefereerd:ja",
-    "dateField": "date",
+    "dateField": ["datum_vervaardiging", "jaar_uitgave", "date"],
     "detailUrl": "https://www.beeldbankgroningen.nl/beelden/detail/{recordId}/media/{assetId}"
   },
   "provider": {

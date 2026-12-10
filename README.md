@@ -85,7 +85,7 @@ Archives that run their beeldbank on Vitec's Memorix platform (the Mediabank API
 | `memorix.iiif` | image requests: everything before `/<asset-uuid>/full/…` | `https://images.memorix.nl/gra/iiif` |
 | `memorix.download` | the download link of an asset | `https://images.memorix.nl/gra/download/mediabank` |
 | `memorix.georefFilter` | a facet that selects georeferenced Records; list the facets at `<api>/config?meta=1`. Use `null` if there is none (slower: every Record is scanned) | `search_t_gegeorefereerd:ja` |
-| `memorix.dateField` | the `field` name of the date in a Record's `metadata` | `date` |
+| `memorix.dateField` | the `field` name of the date in a Record's `metadata`, or a list in order of preference (the first that holds a year wins) | `["datum_vervaardiging", "jaar_uitgave", "date"]` |
 | `memorix.detailUrl` | a Record's page on the beeldbank, with `{recordId}` and `{assetId}` | `https://www.beeldbankgroningen.nl/beelden/detail/{recordId}/media/{assetId}` |
 
 **2. Write the config.** Copy [`adapters/beeldbank/sources/groningen.json`](adapters/beeldbank/sources/groningen.json) to `sources/<id>.json` and fill in the values above, plus:

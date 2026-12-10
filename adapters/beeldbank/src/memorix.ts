@@ -28,6 +28,15 @@ export function normalizeDate(raw: string | null | undefined): [number | null, n
   return [Math.min(...ys), Math.max(...ys)];
 }
 
+/** The first of the configured date fields that holds a year, in order of preference. */
+export function pickDate(md: Record<string, any>, fields: string | string[]): [number | null, number | null] {
+  for (const f of ([] as string[]).concat(fields)) {
+    const d = normalizeDate(md[f]);
+    if (d[0] != null) return d;
+  }
+  return [null, null];
+}
+
 async function fetchJsonWithRetry(url: string, retries = 4): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -53,7 +62,7 @@ export function toGeoMap(m: any, src: MemorixSource): GeoMap | null {
   const md: Record<string, any> = Object.fromEntries(
     (m.metadata || []).filter((x: any) => x && x.field).map((x: any) => [x.field, x.value]),
   );
-  const [dateStart, dateEnd] = normalizeDate(md[src.memorix.dateField]);
+  const [dateStart, dateEnd] = pickDate(md, src.memorix.dateField);
   const center = asset.mapdata?.center;
   return {
     recordId: m.id,
